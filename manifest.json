@@ -1,7 +1,7 @@
 {
   "id": "workbuddy",
   "name": "WorkBuddy",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "在 Alma 里使用本机 WorkBuddy 账号的模型。连接引擎随插件分发，不需要安装 DSH。按 WorkBuddy 的倍率真实扣除积分。",
   "author": "WGR050505",
   "repository": "https://github.com/WGR050505/alma-workbuddy-plugin",

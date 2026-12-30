@@ -17,7 +17,7 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { loadEngine, locateEngine } from './engine'
-import { REGION_LABEL, RegionStack, type ProviderModel, type Region } from './region'
+import { REGION_LABEL, RegionStack, type ProviderModel, type Region, type RegionAccount } from './region'
 
 const REGIONS: readonly Region[] = ['cn', 'global']
 const PROVIDER_ID: Record<Region, string> = { cn: 'workbuddy', global: 'workbuddy-global' }
@@ -111,10 +111,25 @@ export async function activate(context: any) {
    * Point a region at the account (or pool) saved for it. Anything saved that is
    * no longer on this machine is dropped, falling back to following the sign-in.
    */
+  /**
+   * The accounts to show and allow choosing for one region.
+   *
+   * The DSH plugin keeps its own copy of logins it once imported from the desktop
+   * app. When the desktop login is still present, that copy is the same account
+   * listed twice, so it is hidden. A copy left alone (desktop login gone) is kept.
+   */
+  const visibleAccounts = async (region: Region): Promise<RegionAccount[]> => {
+    const stack = stacks[region]
+    if (stack === undefined) return []
+    const accounts = await stack.accounts().catch(() => [])
+    const hasDesktop = accounts.some((account) => account.source === 'desktop')
+    return accounts.filter((account) => !(hasDesktop && account.source === 'dsh' && account.owner === 'desktop'))
+  }
+
   const restoreAccount = async (region: Region): Promise<void> => {
     const stack = stacks[region]
     if (stack === undefined) return
-    const accounts = await stack.accounts().catch(() => [])
+    const accounts = await visibleAccounts(region)
     const known = new Set<string>()
     for (const [index, account] of accounts.entries()) {
       known.add(account.id)
@@ -512,7 +527,7 @@ export async function activate(context: any) {
     for (const region of REGIONS) {
       const stack = stacks[region]
       if (stack === undefined) continue
-      const accounts = await stack.accounts().catch(() => [])
+      const accounts = await visibleAccounts(region)
       if (accounts.length === 0) continue
       const current = stack.rotatedAccount() ?? stack.selectedAccountId()
       for (const [index, account] of accounts.entries()) {
@@ -525,23 +540,20 @@ export async function activate(context: any) {
         } catch {
           // A balance that cannot be read is reported as such, never as zero.
         }
-        const marks = [
-          pools[region].includes(account.id) ? '账号池中' : '',
-          account.id === current ? '当前使用' : '',
-          account.source === 'desktop' ? 'WorkBuddy 桌面端登录' : 'DSH 插件保存的登录',
-          balance,
-        ].filter((part) => part !== '')
+        // The picker cannot pre-check a row, so the label carries the marks instead.
+        const marks = [account.id === current ? '当前' : '', pools[region].includes(account.id) ? '池' : '']
+          .filter((part) => part !== '')
         items.push({
-          label: `${REGION_LABEL[region]} · ${name}`,
-          description: marks.join(' · '),
-          detail: account.source === 'desktop' ? '来自本机 WorkBuddy 桌面端的登录' : '来自 DSH 插件里保存的登录',
+          label: `${REGION_LABEL[region]} · ${name}${marks.length === 0 ? '' : `（${marks.join('、')}）`}`,
+          description: balance,
+          detail: '',
           value: JSON.stringify([region, account.id]),
         })
       }
       items.push({
-        label: `${REGION_LABEL[region]} · 跟随 WorkBuddy 桌面端当前登录`,
-        description: pools[region].length === 0 && stack.selectedAccountId() === '' ? '当前使用 · 默认' : '不用账号池，也不固定账号',
-        detail: '桌面端登录哪个账号，就用哪个',
+        label: `${REGION_LABEL[region]} · 跟随桌面端登录`,
+        description: pools[region].length === 0 && stack.selectedAccountId() === '' ? '当前' : '',
+        detail: '',
         value: JSON.stringify([region, '']),
       })
     }
@@ -549,13 +561,39 @@ export async function activate(context: any) {
       ui.showNotification('没有找到 WorkBuddy 的登录账号。请先在 WorkBuddy 桌面端登录。', { type: 'warning', duration: 8000 })
       return { cancelled: true }
     }
-    const picked = await ui.showQuickPick(items, {
-      title: '选择 WorkBuddy 要使用的账号',
-      placeholder: '可多选：选多个账号组成账号池，积分用完自动换下一个',
+    const picked: unknown = await ui.showQuickPick(items, {
+      title: '选择账号',
+      placeholder: '可多选：选多个账号即组成账号池，积分用完自动换下一个',
       canSelectMany: true,
     })
-    if (picked === undefined) return { cancelled: true }
-    const chosen = (Array.isArray(picked) ? picked : [picked]) as string[]
+    // The multi-select reply's shape is Alma's, not ours: accept values, whole items,
+    // labels and row numbers, and log what actually arrived when it is none of them.
+    logger.info(`[workbuddy] account picker returned: ${Array.isArray(picked) ? `array(${picked.length})` : typeof picked}`)
+    if (picked === undefined || picked === null) return { cancelled: true }
+    const chosen: Array<[Region, string]> = []
+    for (const entry of Array.isArray(picked) ? picked : [picked]) {
+      let value: string | undefined
+      if (typeof entry === 'string') {
+        value = entry
+      } else if (typeof entry === 'number' && Number.isInteger(entry)) {
+        value = items[entry]?.value
+      } else if (entry !== null && typeof entry === 'object') {
+        const record = entry as { value?: unknown, label?: unknown }
+        if (typeof record.value === 'string') value = record.value
+        else if (typeof record.label === 'string') value = items.find((item) => item.label === record.label)?.value
+      }
+      if (value === undefined) continue
+      try {
+        const pair = JSON.parse(value) as [Region, string]
+        if (Array.isArray(pair) && (pair[0] === 'cn' || pair[0] === 'global') && typeof pair[1] === 'string') chosen.push(pair)
+      } catch {
+        // Not one of ours; ignore it.
+      }
+    }
+    if (chosen.length === 0) {
+      logger.warn('[workbuddy] the account picker reply could not be read; nothing changed')
+      return { cancelled: true }
+    }
     const summary: string[] = []
     for (const region of REGIONS) {
       const stack = stacks[region]

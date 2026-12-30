@@ -45,6 +45,8 @@ export interface RegionAccount {
   name: string
   /** Whether the login came from the WorkBuddy desktop app or from the DSH plugin's own vault. */
   source: 'desktop' | 'dsh'
+  /** Who the login belongs to: the desktop app, the DSH plugin, an import, or unknown. */
+  owner: 'plugin' | 'desktop' | 'import' | 'unknown'
 }
 
 /** One model as Alma describes a provider's models. */
@@ -414,6 +416,7 @@ export class RegionStack {
       id: String(choice.id),
       name: typeof choice.accountName === 'string' ? choice.accountName : '',
       source: choice.source === 'dsh' ? 'dsh' : 'desktop',
+      owner: ['plugin', 'desktop', 'import'].includes(choice.credentialOwner) ? choice.credentialOwner : 'unknown',
     }))
   }
 
