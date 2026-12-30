@@ -1,0 +1,65 @@
+{
+  "id": "workbuddy",
+  "name": "WorkBuddy",
+  "version": "0.2.0",
+  "description": "在 Alma 里使用本机 WorkBuddy 账号的模型。连接引擎随插件分发，不需要安装 DSH。按 WorkBuddy 的倍率真实扣除积分。",
+  "author": "WGR050505",
+  "main": "main.ts",
+  "engines": {
+    "alma": ">=0.1.0"
+  },
+  "type": ["provider", "ui"],
+  "permissions": [
+    "providers:manage",
+    "notifications",
+    "network:fetch",
+    "network:localhost",
+    "network:domain:copilot.tencent.com",
+    "network:domain:workbuddy.ai"
+  ],
+  "activationEvents": ["onStartup"],
+  "contributes": {
+    "providers": [
+      {
+        "id": "workbuddy",
+        "name": "WorkBuddy（国内版）",
+        "authType": "none"
+      },
+      {
+        "id": "workbuddy-global",
+        "name": "WorkBuddy AI（国际版）",
+        "authType": "none"
+      }
+    ],
+    "commands": [
+      {
+        "id": "status",
+        "title": "WorkBuddy: 查看连接状态"
+      },
+      {
+        "id": "refreshModels",
+        "title": "WorkBuddy: 刷新模型列表"
+      },
+      {
+        "id": "switchAccount",
+        "title": "WorkBuddy: 切换账号"
+      },
+      {
+        "id": "modelMultipliers",
+        "title": "WorkBuddy: 查看模型积分倍率"
+      }
+    ],
+    "configuration": {
+      "title": "WorkBuddy",
+      "properties": {
+        "workbuddy.balanceIntervalMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 1440,
+          "description": "每隔多少分钟重新读取一次剩余积分。每一轮对话结束后也会读取一次。"
+        }
+      }
+    }
+  }
+}
