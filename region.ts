@@ -440,6 +440,11 @@ export class RegionStack {
     return this.store.credentialForUse(accountId)
   }
 
+  /** Save a login that was just signed in or imported into this region's own vault. Returns its account id. */
+  async addAccount(credential: Record<string, unknown>, owner: 'plugin' | 'import'): Promise<string> {
+    return this.store.addOAuthAccount(credential, owner)
+  }
+
   // ---- Media (image and video generation) ------------------------------------
 
   /** The image and video models WorkBuddy offers for this region. A read-only, free request. */

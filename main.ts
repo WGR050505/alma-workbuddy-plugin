@@ -14,11 +14,20 @@
  * 打包插件才能拿到新的引擎。
  */
 
+import { readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { loadEngine, locateEngine } from './engine'
 import { REGION_LABEL, RegionStack, type ProviderModel, type Region, type RegionAccount } from './region'
 import { registerMediaTools } from './media-tools'
+import { oauthPoll, oauthStart } from './oauth'
+import {
+  credentialOfTransferRecord,
+  mergeTransferRecords,
+  parseTransferFile,
+  previewTransferFile,
+  transferRecordOf,
+} from './transfer'
 
 const REGIONS: readonly Region[] = ['cn', 'global']
 const PROVIDER_ID: Record<Region, string> = { cn: 'workbuddy', global: 'workbuddy-global' }
@@ -346,7 +355,11 @@ export async function activate(context: any) {
         credits[region].balanceError = undefined
       }
     } catch (error) {
-      credits[region].balanceError = messageOf(error)
+      // The engine's own wording for this failure is long and in English; the edge
+      // refusal is not a verdict on the login, so say what to do rather than why.
+      credits[region].balanceError = /gateway auth rejection/i.test(messageOf(error))
+        ? 'WorkBuddy 网关暂时拒绝了请求（HTTP 401）；持续出现时，请在 WorkBuddy 桌面端重新登录'
+        : messageOf(error)
       logger.warn(`[workbuddy:${region}] could not read credits: ${credits[region].balanceError}`)
     } finally {
       balanceRefreshing[region] = false
@@ -650,6 +663,238 @@ export async function activate(context: any) {
     return { message }
   })
 
+  // ---- Sign-in and account transfer ------------------------------------------
+
+  /** The value of the one item a single-choice picker answered, in any shape Alma may send. */
+  const singleValue = (picked: unknown): unknown => {
+    const first = Array.isArray(picked) ? picked[0] : picked
+    return first !== null && typeof first === 'object' ? (first as { value?: unknown }).value : first
+  }
+
+  const pickRegion = async (title: string): Promise<Region | undefined> => {
+    const value = singleValue(await ui.showQuickPick(
+      REGIONS.map((region) => ({ label: REGION_LABEL[region], description: '', detail: '', value: region })),
+      { title },
+    ))
+    return value === 'cn' || value === 'global' ? value : undefined
+  }
+
+  /** The accounts chosen in a multi-choice picker, as region and account id. */
+  const accountPicksOf = (picked: unknown): Array<[Region, string]> => {
+    const picks: Array<[Region, string]> = []
+    for (const entry of Array.isArray(picked) ? picked : [picked]) {
+      const value = typeof entry === 'string' ? entry : singleValue(entry)
+      if (typeof value !== 'string') continue
+      const comma = value.indexOf(',')
+      const region = value.slice(0, comma)
+      if (region === 'cn' || region === 'global') picks.push([region, value.slice(comma + 1)])
+    }
+    return picks
+  }
+
+  /** A path the user typed: absolute, or relative to the workspace (the home folder without one). */
+  const resolveInWorkspace = (input: string): string => {
+    const root = context.workspace?.rootPath
+    return isAbsolute(input) ? input : resolve(root === undefined || root === '' ? homedir() : root, input)
+  }
+
+  /** The engine's strict rule for a domain read from a file: a region only when the domain is positively known. */
+  const knownRegionOf = (domain: string): Region | undefined => {
+    const lowered = domain.trim().toLowerCase()
+    if (lowered === 'workbuddy.ai' || lowered.endsWith('.workbuddy.ai')) return 'global'
+    if (lowered === 'codebuddy.ai' || lowered.endsWith('.codebuddy.ai')) return 'global'
+    if (lowered === 'workbuddy.cn' || lowered.endsWith('.workbuddy.cn')) return 'cn'
+    if (lowered === 'codebuddy.cn' || lowered.endsWith('.codebuddy.cn')) return 'cn'
+    return undefined
+  }
+
+  const signInCommand = commands.register('signIn', async () => {
+    if (loadError !== undefined) {
+      ui.showNotification(`连接引擎未加载，无法登录。${loadError}`, { type: 'error', duration: 8000 })
+      return { cancelled: true }
+    }
+    const region = await pickRegion('扫码登录：选择账号属于哪个区域')
+    if (region === undefined) return { cancelled: true }
+    const stack = stacks[region]
+    if (stack === undefined) {
+      ui.showNotification(`${REGION_LABEL[region]}的连接引擎没有启动，无法登录。`, { type: 'error', duration: 8000 })
+      return { cancelled: true }
+    }
+    const started = await oauthStart(region)
+    if ('error' in started) {
+      ui.showNotification(`无法开始登录：${started.error}`, { type: 'error', duration: 10000 })
+      return { error: started.error }
+    }
+    const url: string = started.verificationUri
+    const minutes = Math.max(1, Math.round(started.expiresIn / 60))
+    ui.showNotification(`正在打开 WorkBuddy 登录页。请在页面上扫码并确认，${minutes} 分钟内有效。`, { type: 'info', duration: 12000 })
+    const opened = await Promise.resolve(ui.openExternal?.(url)).catch(() => false)
+    if (opened !== true) {
+      // The browser could not be opened for the user; hand over the address instead.
+      await ui.showInputBox({ title: 'WorkBuddy 登录', prompt: '浏览器没有自动打开。请复制下面的地址，在浏览器里打开并扫码：', value: url })
+    }
+    logger.info(`[workbuddy:${region}] sign-in started`)
+
+    // The command returns at once: waiting for the scan can take minutes, and the
+    // answer arrives as a notification.
+    void (async () => {
+      const deadline = Date.now() + started.expiresIn * 1000
+      while (Date.now() < deadline) {
+        await new Promise((settle) => setTimeout(settle, 2500))
+        let answer: Awaited<ReturnType<typeof oauthPoll>>
+        try {
+          answer = await oauthPoll(started.loginId, region)
+        } catch {
+          continue
+        }
+        if (answer.done !== true) continue
+        if ('error' in answer) {
+          ui.showNotification(`WorkBuddy 登录没有完成：${answer.error}`, { type: 'error', duration: 10000 })
+          return
+        }
+        const account = answer.account
+        try {
+          const accountId = await stack.addAccount({
+            accessToken: account.accessToken,
+            refreshToken: account.refreshToken,
+            expiresAtMs: account.expiresAtMs,
+            ...account.refreshExpiresAtMs === undefined ? {} : { refreshExpiresAtMs: account.refreshExpiresAtMs },
+            domain: account.domain,
+            uid: account.uid,
+            ...account.nickname === undefined ? {} : { nickname: account.nickname },
+            ...account.uin === undefined ? {} : { uin: account.uin },
+            ...account.enterpriseId === undefined ? {} : { enterpriseId: account.enterpriseId },
+          }, 'plugin')
+          const name = account.nickname?.trim() || account.uid
+          ui.showNotification(
+            `WorkBuddy 登录成功：${name}（${REGION_LABEL[region]}）。点击输入框下方的 WorkBuddy 状态项可以选用它。`,
+            { type: 'success', duration: 12000 },
+          )
+          logger.info(`[workbuddy:${region}] sign-in finished for account ${String(accountId).slice(0, 6)}…`)
+          await refreshBalance(region)
+          await renderStatus()
+        } catch (error) {
+          ui.showNotification(`账号已登录，但保存失败：${messageOf(error)}`, { type: 'error', duration: 12000 })
+          logger.error(`[workbuddy:${region}] could not save the signed-in account: ${messageOf(error)}`)
+        }
+        return
+      }
+      ui.showNotification(`WorkBuddy 登录已超时（${minutes} 分钟）。需要的话请重新运行「WorkBuddy: 扫码登录」。`, { type: 'warning', duration: 10000 })
+    })()
+    return { region, loginId: started.loginId }
+  })
+
+  const exportCommand = commands.register('exportAccounts', async () => {
+    if (loadError !== undefined) {
+      ui.showNotification(`连接引擎未加载，无法导出。${loadError}`, { type: 'error', duration: 8000 })
+      return { cancelled: true }
+    }
+    const items: Array<{ label: string, description: string, detail: string, value: string }> = []
+    for (const region of REGIONS) {
+      const stack = stacks[region]
+      if (stack === undefined) continue
+      for (const [index, account] of (await visibleAccounts(region)).entries()) {
+        const name = account.name.trim() === '' ? `账号 ${index + 1}` : account.name
+        items.push({ label: `${REGION_LABEL[region]} · ${name}`, description: '', detail: '', value: `${region},${account.id}` })
+      }
+    }
+    if (items.length === 0) {
+      ui.showNotification('没有找到 WorkBuddy 的登录账号。', { type: 'warning', duration: 8000 })
+      return { cancelled: true }
+    }
+    const picked: unknown = await ui.showQuickPick(items, {
+      title: '导出账号',
+      placeholder: '选择要导出的账号。导出的文件里是明文登录凭据，请只保存在你自己的电脑上',
+      canSelectMany: true,
+    })
+    const picks = accountPicksOf(picked)
+    if (picks.length === 0) return { cancelled: true }
+    const records: unknown[] = []
+    for (const [region, accountId] of picks) {
+      const credential = await stacks[region]?.poolCredential(accountId)
+      if (credential === undefined) continue
+      // The document shape sibling credential managers read: the login under `auth`, the identity under `account`.
+      records.push(transferRecordOf(credential, {
+        auth: {
+          accessToken: credential.accessToken,
+          refreshToken: credential.refreshToken,
+          expiresAt: credential.expiresAtMs > 0 ? Math.floor(credential.expiresAtMs / 1000) : 0,
+          ...credential.refreshExpiresAtMs === undefined ? {} : { refreshExpiresAt: Math.floor(credential.refreshExpiresAtMs / 1000) },
+          ...credential.lastRefreshAtMs === undefined ? {} : { lastRefreshTime: Math.floor(credential.lastRefreshAtMs / 1000) },
+          domain: credential.domain,
+        },
+        account: {
+          uid: credential.uid,
+          ...credential.enterpriseId === undefined ? {} : { enterpriseId: credential.enterpriseId },
+          ...credential.nickname === undefined ? {} : { nickname: credential.nickname },
+          ...credential.uin === undefined ? {} : { uin: credential.uin },
+        },
+      }))
+    }
+    if (records.length === 0) {
+      ui.showNotification('所选账号的登录信息读取失败，没有导出。', { type: 'error', duration: 8000 })
+      return { cancelled: true }
+    }
+    const typed = await ui.showInputBox({ title: '导出账号', prompt: '保存到哪个文件？', value: 'workbuddy-accounts.json' })
+    if (typed === undefined || typed.trim() === '') return { cancelled: true }
+    const file = resolveInWorkspace(typed.trim())
+    try {
+      await writeFile(file, `${JSON.stringify(records, null, 2)}\n`, { mode: 0o600 })
+    } catch (error) {
+      ui.showNotification(`导出失败：${messageOf(error)}`, { type: 'error', duration: 10000 })
+      return { error: messageOf(error) }
+    }
+    ui.showNotification(`已把 ${records.length} 个账号导出到 ${file}。文件里是明文登录凭据，请勿外传。`, { type: 'warning', duration: 15000 })
+    return { count: records.length, file }
+  })
+
+  const importCommand = commands.register('importAccounts', async () => {
+    if (loadError !== undefined) {
+      ui.showNotification(`连接引擎未加载，无法导入。${loadError}`, { type: 'error', duration: 8000 })
+      return { cancelled: true }
+    }
+    const typed = await ui.showInputBox({ title: '导入账号', prompt: '账号文件（JSON）的路径', value: 'workbuddy-accounts.json' })
+    if (typed === undefined || typed.trim() === '') return { cancelled: true }
+    let text: string
+    try {
+      text = await readFile(resolveInWorkspace(typed.trim()), 'utf8')
+    } catch (error) {
+      ui.showNotification(`读取文件失败：${messageOf(error)}`, { type: 'error', duration: 10000 })
+      return { error: messageOf(error) }
+    }
+    let records: ReturnType<typeof parseTransferFile>
+    try {
+      records = parseTransferFile(text)
+    } catch (error) {
+      ui.showNotification(`账号文件无法读取：${messageOf(error)}`, { type: 'error', duration: 12000 })
+      return { error: messageOf(error) }
+    }
+    const summary: string[] = []
+    for (const region of REGIONS) {
+      const stack = stacks[region]
+      if (stack === undefined) continue
+      // Each record goes to the region its own login domain names; other regions skip it.
+      const { changes } = mergeTransferRecords(records, records.map((_record, index) => index), region, knownRegionOf)
+      for (const credential of changes.values()) {
+        await stack.addAccount(credential, 'import').catch((error: unknown) => {
+          throw new Error(`账号保存失败：${messageOf(error)}`)
+        })
+      }
+      if (changes.size === 0) continue
+      summary.push(`${REGION_LABEL[region]} ${changes.size} 个`)
+      await refreshBalance(region)
+    }
+    await renderStatus()
+    const held = previewTransferFile(text).total
+    ui.showNotification(
+      summary.length === 0
+        ? `文件里有 ${held} 个账号，但没有一个属于可识别的登录域名，没有导入。`
+        : `已导入 ${summary.join('，')}。点击输入框下方的 WorkBuddy 状态项可以选用。`,
+      { type: summary.length === 0 ? 'warning' : 'success', duration: 12000 },
+    )
+    return { imported: summary, held }
+  })
+
   const multiplierCommand = commands.register('modelMultipliers', async () => {
     const items: Array<{ label: string, description: string, detail: string, value: string }> = []
     for (const region of REGIONS) {
@@ -718,6 +963,9 @@ export async function activate(context: any) {
       settingsSubscription?.dispose?.()
       statusCommand.dispose()
       switchCommand.dispose()
+      signInCommand.dispose()
+      exportCommand.dispose()
+      importCommand.dispose()
       multiplierCommand.dispose()
       refreshCommand.dispose()
       statusItem.dispose()

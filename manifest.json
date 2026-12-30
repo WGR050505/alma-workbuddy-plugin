@@ -1,7 +1,7 @@
 {
   "id": "workbuddy",
   "name": "WorkBuddy",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "在 Alma 里使用本机 WorkBuddy 账号的模型。连接引擎随插件分发，不需要安装 DSH。按 WorkBuddy 的倍率真实扣除积分。",
   "author": "WGR050505",
   "repository": "https://github.com/WGR050505/alma-workbuddy-plugin",
@@ -18,7 +18,8 @@
     "network:fetch",
     "network:localhost",
     "network:domain:copilot.tencent.com",
-    "network:domain:workbuddy.ai"
+    "network:domain:workbuddy.ai",
+    "network:domain:codebuddy.cn"
   ],
   "activationEvents": ["onStartup"],
   "contributes": {
@@ -62,6 +63,18 @@
       {
         "id": "modelMultipliers",
         "title": "WorkBuddy: 查看模型积分倍率"
+      },
+      {
+        "id": "signIn",
+        "title": "WorkBuddy: 扫码登录"
+      },
+      {
+        "id": "importAccounts",
+        "title": "WorkBuddy: 导入账号"
+      },
+      {
+        "id": "exportAccounts",
+        "title": "WorkBuddy: 导出账号"
       }
     ],
     "configuration": {

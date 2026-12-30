@@ -12,6 +12,10 @@
 
 其许可证全文见 `vendor/dsh-connect-workbuddy/LICENSE`；其自身依赖的第三方声明见 `vendor/dsh-connect-workbuddy/THIRD_PARTY_NOTICES.md`。
 
+## 扫码登录与账号导入导出
+
+`oauth.ts` 和 `transfer.ts` 是同一项目同一版本的源码文件（MIT，Copyright (c) 2026 LaoDing）。改动只有一处：把对引擎内部模块的三处引用换成了文件内的等价实现，逻辑未改。
+
 ## @deepseek-ai/schemastery
 
 - 来源：DeepSeek Harness 项目的依赖
