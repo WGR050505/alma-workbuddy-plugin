@@ -18,6 +18,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { loadEngine, locateEngine } from './engine'
 import { REGION_LABEL, RegionStack, type ProviderModel, type Region, type RegionAccount } from './region'
+import { registerMediaTools } from './media-tools'
 
 const REGIONS: readonly Region[] = ['cn', 'global']
 const PROVIDER_ID: Record<Region, string> = { cn: 'workbuddy', global: 'workbuddy-global' }
@@ -547,14 +548,16 @@ export async function activate(context: any) {
           label: `${REGION_LABEL[region]} · ${name}${marks.length === 0 ? '' : `（${marks.join('、')}）`}`,
           description: balance,
           detail: '',
-          value: JSON.stringify([region, account.id]),
+          // Plain text: Alma's picker hands back a value that is not JSON-encoded
+          // (measured 2026-12-30: a JSON-array value came back comma-joined).
+          value: `${region},${account.id}`,
         })
       }
       items.push({
         label: `${REGION_LABEL[region]} · 跟随桌面端登录`,
         description: pools[region].length === 0 && stack.selectedAccountId() === '' ? '当前' : '',
         detail: '',
-        value: JSON.stringify([region, '']),
+        value: `${region},`,
       })
     }
     if (items.length === 0) {
@@ -583,12 +586,25 @@ export async function activate(context: any) {
         else if (typeof record.label === 'string') value = items.find((item) => item.label === record.label)?.value
       }
       if (value === undefined) continue
-      try {
-        const pair = JSON.parse(value) as [Region, string]
-        if (Array.isArray(pair) && (pair[0] === 'cn' || pair[0] === 'global') && typeof pair[1] === 'string') chosen.push(pair)
-      } catch {
-        // Not one of ours; ignore it.
+      // Accept "cn,<accountId>" (what Alma returns) and a JSON pair (older shape).
+      let pair: [Region, string] | undefined
+      if (value.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(value)
+          if (Array.isArray(parsed) && (parsed[0] === 'cn' || parsed[0] === 'global') && typeof parsed[1] === 'string') {
+            pair = [parsed[0], parsed[1]]
+          }
+        } catch {
+          // Not one of ours.
+        }
+      } else {
+        const comma = value.indexOf(',')
+        if (comma > 0) {
+          const pickedRegion = value.slice(0, comma)
+          if (pickedRegion === 'cn' || pickedRegion === 'global') pair = [pickedRegion, value.slice(comma + 1)]
+        }
       }
+      if (pair !== undefined) chosen.push(pair)
     }
     if (chosen.length === 0) {
       logger.warn('[workbuddy] the account picker reply could not be read; nothing changed')
@@ -599,7 +615,6 @@ export async function activate(context: any) {
       const stack = stacks[region]
       if (stack === undefined) continue
       const ids = chosen
-        .map((value) => JSON.parse(value) as [Region, string])
         .filter(([pickedRegion]) => pickedRegion === region)
         .map(([, accountId]) => accountId)
       // A region with nothing picked is left as it was.
@@ -680,8 +695,24 @@ export async function activate(context: any) {
 
   logger.info('[workbuddy] plugin activated')
 
+  // ---- Media tools (image and video generation) -------------------------------
+
+  let mediaToolDisposables: Array<{ dispose(): void }> = []
+  try {
+    mediaToolDisposables = registerMediaTools({
+      context,
+      stacks,
+      pickPoolAccount: (region) => pickPoolAccount(region, []),
+      hasCredential: regionHasCredential,
+      logger,
+    })
+  } catch (error) {
+    logger.warn(`[workbuddy] could not register the media tools: ${messageOf(error)}`)
+  }
+
   return {
     dispose() {
+      for (const disposable of mediaToolDisposables) disposable.dispose()
       clearInterval(balanceTimer)
       turnSubscription.dispose()
       settingsSubscription?.dispose?.()

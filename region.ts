@@ -440,6 +440,39 @@ export class RegionStack {
     return this.store.credentialForUse(accountId)
   }
 
+  // ---- Media (image and video generation) ------------------------------------
+
+  /** The image and video models WorkBuddy offers for this region. A read-only, free request. */
+  async fetchMediaModels(): Promise<any[]> {
+    const credential = await this.store.resolve()
+    const models = await this.client.fetchMediaModels(credential)
+    return Array.isArray(models) ? models : []
+  }
+
+  /** Generate one image. Bills the account that serves this region. */
+  async generateImage(request: Record<string, unknown>, signal?: AbortSignal): Promise<any> {
+    const credential = await this.store.resolve()
+    return await this.client.generateImage(credential, request, signal)
+  }
+
+  /** Edit one or more images. Bills the account that serves this region. */
+  async editImage(request: Record<string, unknown>, signal?: AbortSignal): Promise<any> {
+    const credential = await this.store.resolve()
+    return await this.client.editImage(credential, request, signal)
+  }
+
+  /** Submit a video task; returns its task id. Bills the account that serves this region. */
+  async submitVideo(request: Record<string, unknown>, signal?: AbortSignal): Promise<any> {
+    const credential = await this.store.resolve()
+    return await this.client.submitVideo(credential, request, signal)
+  }
+
+  /** Wait for a submitted video task to finish; resolves to the finished videos. */
+  async pollVideoTask(taskId: string, signal?: AbortSignal): Promise<any> {
+    const credential = await this.store.resolve()
+    return await this.client.pollVideoTask(credential, taskId, signal)
+  }
+
   /** The account chosen for this region, or empty when it follows the desktop app. */
   selectedAccountId(): string {
     return String(this.store.selectedAccountId() ?? '')

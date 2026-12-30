@@ -1,7 +1,7 @@
 {
   "id": "workbuddy",
   "name": "WorkBuddy",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "在 Alma 里使用本机 WorkBuddy 账号的模型。连接引擎随插件分发，不需要安装 DSH。按 WorkBuddy 的倍率真实扣除积分。",
   "author": "WGR050505",
   "repository": "https://github.com/WGR050505/alma-workbuddy-plugin",
@@ -10,9 +10,10 @@
   "engines": {
     "alma": ">=0.1.0"
   },
-  "type": ["provider", "ui"],
+  "type": ["provider", "ui", "tool"],
   "permissions": [
     "providers:manage",
+    "tools:register",
     "notifications",
     "network:fetch",
     "network:localhost",
@@ -21,6 +22,18 @@
   ],
   "activationEvents": ["onStartup"],
   "contributes": {
+    "tools": [
+      {
+        "id": "draw_image",
+        "name": "WorkBuddy 生图",
+        "description": "用 WorkBuddy 生图或改图，每次一张，真实扣除积分"
+      },
+      {
+        "id": "draw_video",
+        "name": "WorkBuddy 生视频",
+        "description": "用 WorkBuddy 生成视频，真实扣除积分"
+      }
+    ],
     "providers": [
       {
         "id": "workbuddy",
