@@ -148,12 +148,6 @@ export async function activate(context: any) {
 
     const savedPool = await storage.local.get<string[] | undefined>(poolKey(region), []).catch(() => [])
     pools[region] = (Array.isArray(savedPool) ? savedPool : []).filter((accountId) => known.has(accountId))
-    if (pools[region].length > 0) {
-      // The pool decides which account serves; the single choice is not used.
-      stack.selectAccount(undefined)
-      return
-    }
-
     const saved = String(await storage.local.get(accountKey(region), '').catch(() => '') ?? '')
     if (saved !== '' && !known.has(saved)) {
       stack.selectAccount(undefined)
@@ -958,14 +952,15 @@ export async function activate(context: any) {
 
   const panel = ui.createPanel?.({ id: 'accounts', title: 'WorkBuddy 账号', html: `
 <style>
-body{font:14px system-ui;color:var(--alma-foreground);background:var(--alma-background);margin:16px}button{margin:4px;padding:6px 10px}label{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--alma-border)}[aria-pressed=true]{font-weight:bold}p{color:var(--alma-muted-foreground)}
+body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-background);margin:18px}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}button,select,input[type=search]{font:inherit;color:inherit;background:transparent;border:0;border-radius:999px;padding:7px 12px}button{cursor:pointer}button:hover,select,input[type=search],[aria-pressed=true]{background:var(--alma-muted)}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--alma-primary);outline-offset:2px}#save{background:var(--alma-primary);color:var(--alma-primary-foreground)}#balance{font-size:1.3rem;font-weight:600;letter-spacing:-.025em}p,small{color:var(--alma-muted-foreground)}.account,details{border-bottom:1px solid var(--alma-border);padding:11px 0;min-width:0}.account h3{font-size:inherit;margin:0 0 5px;overflow-wrap:anywhere}.account label{display:inline-flex;align-items:center;gap:5px;margin-right:14px;font-size:.85rem}.account input{accent-color:var(--alma-primary)}summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:baseline;overflow-wrap:anywhere}summary span:last-child{flex:none;font-size:.75rem;border-radius:999px;padding:2px 8px;background:var(--alma-muted)}details p{margin:6px 0 0}input[type=search]{width:100%;box-sizing:border-box;margin-bottom:8px}select{max-width:100%}
 </style>
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
-<p id="balance"></p><div id="accounts"></div>
+<p id="balance"></p><nav aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
+<section id="info" hidden></section><section id="accountControls"><label>当前账号 <select id="current"></select></label><div id="accounts"></div>
 <p id="notice" role="status"></p>
-<button id="save" disabled>保存选择</button><button id="follow" disabled>跟随桌面端</button><button id="signin">扫码登录</button><button id="refresh">刷新</button>
+<button id="save" disabled>保存选择</button><button id="discard">放弃修改</button><button id="signin">扫码登录</button><button id="refresh">刷新</button></section>
 <script>
-let region = 'cn', snapshot;
+let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
 const byId = id => document.getElementById(id);
 function send(action, extra = {}) { alma.postMessage({action, region, ...extra}); }
 function load() {
@@ -973,33 +968,70 @@ function load() {
   byId('accounts').replaceChildren();
   byId('balance').textContent = '读取中…';
   byId('notice').textContent = '';
-  byId('save').disabled = byId('follow').disabled = true;
+  byId('save').disabled = true;
+  setPage('accounts');
   for (const key of ['cn','global']) byId(key).setAttribute('aria-pressed', String(key === region));
   send('load');
 }
 for (const key of ['cn','global']) byId(key).onclick = () => { region = key; load(); };
 byId('refresh').onclick = () => send('refresh');
 byId('signin').onclick = () => send('signin');
-byId('follow').onclick = () => send('save', {snapshot, follow:true});
+function setPage(page) {
+  activePage = page;
+  const request = ++pageRequest;
+  for (const [key,id] of Object.entries({accounts:'accountPage',models:'modelPage',capabilities:'capabilityPage',diagnostics:'diagnosticPage'})) byId(id).setAttribute('aria-pressed',String(page === key));
+  byId('accountControls').hidden = page !== 'accounts';
+  byId('info').hidden = page === 'accounts';
+  byId('info').textContent = '';
+  if (page !== 'accounts') send(page, {request});
+}
+byId('accountPage').onclick = () => setPage('accounts');
+byId('modelPage').onclick = () => setPage('models');
+byId('capabilityPage').onclick = () => setPage('capabilities');
+byId('diagnosticPage').onclick = () => setPage('diagnostics');
+byId('discard').onclick = load;
 byId('save').onclick = () => {
-  const selected = [...byId('accounts').querySelectorAll('input:checked')].map(input => Number(input.value));
-  if (selected.length === 0) { byId('notice').textContent = '请选择账号，或点击「跟随桌面端」。'; return; }
-  send('save', {snapshot, selected});
+  const indices = name => [...byId('accounts').querySelectorAll('input[name='+name+']:checked')].map(input => Number(input.value));
+  send('save', {snapshot, selected:indices('pool'), attendance:indices('attendance'), current:Number(byId('current').value)});
 };
 alma.onMessage(message => {
   if (message.region !== region) return;
   byId('notice').textContent = message.notice || '';
+  if (Array.isArray(message.models) && activePage === 'models' && message.request === pageRequest) {
+    const search = document.createElement('input'), list = document.createElement('div');
+    search.type = 'search'; search.placeholder = '搜索模型'; search.setAttribute('aria-label', '搜索模型');
+    function render() {
+      const query = search.value.trim().toLowerCase();
+      const matching = message.models.filter(model => (model.name + ' ' + model.id).toLowerCase().includes(query));
+      list.replaceChildren(...matching.map(model => {
+        const detail = document.createElement('details'), summary = document.createElement('summary');
+        const name = document.createElement('span'), price = document.createElement('span'), meta = document.createElement('p');
+        name.textContent = model.name; price.textContent = model.price; meta.textContent = model.details || model.id;
+        summary.append(name,price); detail.append(summary,meta); return detail;
+      }));
+      if (!matching.length) list.textContent = query ? '没有匹配的模型' : '暂无模型，请刷新模型目录。';
+    }
+    search.oninput = render; byId('info').replaceChildren(search,list); render();
+  }
+  if (message.request === pageRequest && Array.isArray(message.info)) byId('info').replaceChildren(...message.info.map(line => { const item = document.createElement('p'); item.textContent = line; return item; }));
   if (!message.rows) return;
   snapshot = message.snapshot;
   byId('balance').textContent = message.balance;
+  byId('current').replaceChildren(new Option('跟随桌面端','-1'), ...message.rows.map((row,index) => new Option(row.name,String(index),false,row.fixed)));
   byId('accounts').replaceChildren(...message.rows.map((row, index) => {
-    const label = document.createElement('label'), input = document.createElement('input');
-    input.type = 'checkbox'; input.checked = row.checked; input.value = String(index);
-    label.append(input, document.createTextNode(row.name + (row.current ? ' · 当前' : '')));
-    return label;
+    const group = document.createElement('article');
+    group.className = 'account';
+    const title = document.createElement('h3');
+    title.textContent = row.name + (row.current ? ' · 当前' : '');
+    group.append(title);
+    for (const [name,text,checked] of [['pool','加入账号池',row.checked], ...(region === 'cn' ? [['attendance','加入签到名单',row.attendance]] : [])]) {
+      const label = document.createElement('label'), input = document.createElement('input');
+      input.type = 'checkbox'; input.name = name; input.checked = checked; input.value = String(index);
+      label.append(input, document.createTextNode(text)); group.append(label);
+    }
+    return group;
   }));
-  byId('save').disabled = message.rows.length === 0;
-  byId('follow').disabled = false;
+  byId('save').disabled = false;
 });
 load();
 </script>` })
@@ -1015,10 +1047,12 @@ load();
     snapshots.set(snapshot, { region, ids: accounts.map(account => account.id) })
     if (snapshots.size > 32) snapshots.delete(snapshot - 32)
     const record = credits[region]
+    const savedAttendance: string[] = region === 'cn' ? await storage.local.get('attendance.cn', []) : []
     panel?.postMessage({ region, snapshot, notice,
       balance: record.balanceError ? '余额读取失败' : record.balance === undefined ? '余额暂无' : `${pools[region].length ? '账号池总余额' : '余额'} ${formatCredits(record.balance)}`,
       rows: accounts.map((account, index) => ({ name: account.name.trim() || `账号 ${index + 1}`,
-        checked: pools[region].length ? pools[region].includes(account.id) : account.id === selected,
+        checked: pools[region].includes(account.id),
+        fixed: account.id === selected, attendance: savedAttendance.includes(account.id),
         current: account.id === current })),
     })
   }
@@ -1029,16 +1063,24 @@ load();
       if (message.action === 'load') await sendAccounts(region)
       if (message.action === 'refresh') { await refreshBalance(region); await sendAccounts(region) }
       if (message.action === 'signin') await commands.execute(`${context.id}.signIn`, region)
+      if (message.action === 'models') panel?.postMessage({ region, request: message.request, models: (await listModels(region)).map(model => ({ id: model.id, name: model.name.replace(/（(?:免费|×[^）]+)）$/, ''), price: model.creditMultiplier === 0 ? '免费' : model.creditMultiplier === undefined ? '倍率未知' : `×${model.creditMultiplier}`, details: (model.description ?? '').split(' · ').slice(1).join(' · ') })) })
+      if (message.action === 'capabilities') panel?.postMessage({ region, request: message.request, info: ['生图与生视频：通过 WorkBuddy 工具调用，可能扣积分。', region === 'cn' ? '签到：可以保存独立名单；执行入口待确认受支持的接口。' : '国际版不支持签到。'] })
+      if (message.action === 'diagnostics') {
+        const record = credits[region]
+        panel?.postMessage({ region, request: message.request, info: [`连接状态：${await regionHasCredential(region) ? '已连接' : '未连接'}`, `余额刷新：${record.balanceError ? '失败' : record.balanceAt ? clock(record.balanceAt) : '暂无'}`] })
+      }
       if (message.action !== 'save') return
       const previous = snapshots.get(message.snapshot)
       const stack = stacks[region]
       if (!stack || previous?.region !== region) return
       const available = new Set((await visibleAccounts(region)).map(account => account.id))
-      const indexes: unknown[] = Array.isArray(message.selected) ? message.selected : []
-      const ids = message.follow === true ? [] : [...new Set(indexes.flatMap(index => typeof index === 'number' && Number.isInteger(index) && available.has(previous.ids[index]) ? [previous.ids[index]] : []))]
-      if (message.follow !== true && (ids.length === 0 || ids.length !== indexes.length)) { await sendAccounts(region, '账号列表已变化，请重新选择。'); return }
-      const nextPool = ids.length > 1 ? ids : []
-      const nextAccount = ids.length === 1 ? ids[0] : ''
+      const resolveIndex = (index: unknown) => typeof index === 'number' && Number.isInteger(index) && available.has(previous.ids[index]) ? previous.ids[index] : undefined
+      const decode = (indexes: unknown) => Array.isArray(indexes) ? [...new Set(indexes.map(resolveIndex))] : [undefined]
+      const nextPool = decode(message.selected)
+      const attendance = region === 'cn' ? decode(message.attendance) : []
+      const nextAccount = message.current === -1 ? '' : resolveIndex(message.current)
+      if (nextAccount === undefined || nextPool.some(id => id === undefined) || attendance.some(id => id === undefined)) { await sendAccounts(region, '账号列表已变化，请重新选择。'); return }
+      if (region === 'cn') await storage.local.set('attendance.cn', attendance)
       await storage.local.set(accountKey(region), nextAccount)
       await storage.local.set(poolKey(region), nextPool)
       pools[region] = nextPool
