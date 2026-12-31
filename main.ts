@@ -1482,12 +1482,26 @@ load();
         const stack = stacks[region]
         const target = models.find(model => model.id === message.model)
         const port = /^\d+$/.test(process.env.ALMA_PORT ?? '') ? process.env.ALMA_PORT : '23001'
-        const endpoint = 'http://127.0.0.1:' + port + '/api/providers/' + encodeURIComponent('plugin:' + context.id + ':' + PROVIDER_ID[region]) + '/models'
+        const providerId = 'plugin:' + context.id + ':' + PROVIDER_ID[region]
+        const endpoint = 'http://127.0.0.1:' + port + '/api/providers/' + encodeURIComponent(providerId) + '/models'
+        const settingsEndpoint = 'http://127.0.0.1:' + port + '/api/settings'
         const readEnabled = async (): Promise<string[] | null> => {
-          const response = await fetch(endpoint, {signal:AbortSignal.timeout(5000)}).catch(() => null)
-          if (!response?.ok) return null
-          const payload = await response.json().catch(() => null)
-          return Array.isArray(payload?.data) && payload.data.every((id: unknown) => typeof id === 'string') ? payload.data : null
+          const response = await fetch(settingsEndpoint, {signal:AbortSignal.timeout(5000)}).catch(() => null)
+          if (response?.ok) {
+            const payload = await response.json().catch(() => null)
+            const settings = payload?.settings ?? payload?.data?.settings ?? payload?.data ?? payload
+            const saved = settings?.['plugin-provider-models:' + providerId]
+            if (Array.isArray(saved)) {
+              const ids = saved.map((item: any) => typeof item === 'string' ? item : typeof item?.id === 'string' ? item.id : '').filter((id: string) => id.length > 0)
+              return ids
+            }
+          }
+          const providers = await fetch('http://127.0.0.1:' + port + '/api/providers', {signal:AbortSignal.timeout(5000)}).catch(() => null)
+          if (!providers?.ok) return null
+          const payload = await providers.json().catch(() => null)
+          const list = Array.isArray(payload) ? payload : (payload?.providers ?? payload?.data ?? [])
+          const provider = Array.isArray(list) ? list.find((entry: any) => entry?.id === providerId) : undefined
+          return Array.isArray(provider?.models) ? provider.models.filter((id: unknown) => typeof id === 'string') : null
         }
         if (stack) for (const model of models) {
           const saved = await storage.local.get('effort.' + region + '.' + model.id, '')
