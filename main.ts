@@ -14,13 +14,14 @@
  * 打包插件才能拿到新的引擎。
  */
 
+import { spawn } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { loadEngine, locateEngine } from './engine'
 import { REGION_LABEL, RegionStack, type ProviderModel, type Region, type RegionAccount } from './region'
 import { registerMediaTools } from './media-tools'
-import { oauthPoll, oauthStart } from './oauth'
+import { oauthCancel, oauthPoll, oauthStart } from './oauth'
 import {
   credentialOfTransferRecord,
   mergeTransferRecords,
@@ -102,8 +103,9 @@ export async function activate(context: any) {
   const poolAccountName = (region: Region, accountId: string): string => accountNames[region][accountId] ?? '未知账号'
 
   /** The first pool account not yet tried in this request and not known to be out of credits. */
+  const poolFloor: Record<Region, number> = { cn: 0, global: 0 }
   const pickPoolAccount = (region: Region, tried: readonly string[]): string | undefined =>
-    pools[region].find((accountId) => !tried.includes(accountId) && !healthOf(region, accountId).exhausted)
+    pools[region].find((accountId) => !tried.includes(accountId) && !healthOf(region, accountId).exhausted && (poolFloor[region] === 0 || (healthOf(region, accountId).balance ?? 0) >= poolFloor[region]))
 
   /** Whether a region has something to serve with: a pool, or a login the store can resolve. */
   const regionHasCredential = async (region: Region): Promise<boolean> => {
@@ -146,6 +148,8 @@ export async function activate(context: any) {
       accountNames[region][account.id] = account.name.trim() === '' ? `账号 ${index + 1}` : account.name
     }
 
+    const floor = await storage.local.get('pool.floor.' + region, 0)
+    poolFloor[region] = typeof floor === 'number' && Number.isFinite(floor) && floor >= 0 ? floor : 0
     const savedPool = await storage.local.get<string[] | undefined>(poolKey(region), []).catch(() => [])
     pools[region] = (Array.isArray(savedPool) ? savedPool : []).filter((accountId) => known.has(accountId))
     const saved = String(await storage.local.get(accountKey(region), '').catch(() => '') ?? '')
@@ -190,21 +194,21 @@ export async function activate(context: any) {
             if (target === undefined || pools[region].length === 0) return
             // Every pool account is out of credits: still start on one of them, so the
             // refusal that comes back is about credits rather than about another login.
-            target.setRotatedAccount(pickPoolAccount(region, []) ?? pools[region][0])
+            const candidate = pickPoolAccount(region, [])
+            if (!candidate && poolFloor[region] > 0) return Date.now() + 60_000
+            target.setRotatedAccount(candidate ?? pools[region][0])
           },
           failoverAccount: async (tried) => {
             const target = stacks[region]
             if (target === undefined || pools[region].length === 0) return undefined
-            const accountId = pickPoolAccount(region, tried)
-            if (accountId === undefined) return undefined
-            const credential = await target.poolCredential(accountId)
-            if (credential === undefined) {
-              healthOf(region, accountId).exhausted = true
-              return undefined
+            const excluded = [...tried]
+            for (;;) {
+              const accountId = pickPoolAccount(region, excluded)
+              if (!accountId) return undefined
+              const credential = await target.poolCredential(accountId).catch(() => undefined)
+              if (credential) return credential
+              excluded.push(accountId)
             }
-            target.setRotatedAccount(accountId)
-            logger.info(`[workbuddy:${region}] switching to another pool account after a failed attempt`)
-            return credential
           },
           failoverShortfall: async () => {
             if (pools[region].length === 0) return undefined
@@ -284,7 +288,12 @@ export async function activate(context: any) {
       sdkType: 'openai-compatible',
       async initialize() {
         // Warm the model list so the picker has real entries the first time it opens.
-        await listModels(region)
+        const models = await listModels(region)
+        const stack = stacks[region]
+        if (stack) for (const model of models) {
+          const effort = await storage.local.get('effort.' + region + '.' + model.id, '')
+          if (typeof effort === 'string' && model.capabilities.reasoningLevels?.includes(effort)) stack.defaultEfforts.set(model.id, effort)
+        }
       },
       async isAuthenticated() {
         return regionHasCredential(region)
@@ -702,6 +711,20 @@ export async function activate(context: any) {
     return undefined
   }
 
+  const openLoginPage = async (url: string): Promise<boolean> => {
+    if (process.platform !== 'win32') return Promise.resolve().then(() => ui.openExternal?.(url)).then(result => result === true, () => false)
+    return new Promise(resolve => {
+      const browser = spawn(join(process.env.SystemRoot || 'C:/Windows', 'explorer.exe'), [url], { detached: true, stdio: 'ignore', windowsHide: true })
+      browser.once('error', () => resolve(false))
+      browser.once('spawn', () => { browser.unref(); resolve(true) })
+    })
+  }
+  const loginAttempts: Partial<Record<Region, { loginId?: string }>> = {}
+  const loginPanels: Partial<Record<Region, { url?: string; status: string; expiresAt?: number }>> = {}
+  const publishLogin = (region: Region, status: string, url?: string, expiresAt?: number) => {
+    loginPanels[region] = { status, url, expiresAt }
+    panel?.postMessage({ region, login: { status, canCopy: !!url, pending: !!url || status === '正在获取登录地址…', saving: status === '正在保存账号…' } })
+  }
   const signInCommand = commands.register('signIn', async (requestedRegion?: unknown) => {
     if (loadError !== undefined) {
       ui.showNotification(`连接引擎未加载，无法登录。${loadError}`, { type: 'error', duration: 8000 })
@@ -715,38 +738,60 @@ export async function activate(context: any) {
       ui.showNotification(`${REGION_LABEL[region]}的连接引擎没有启动，无法登录。`, { type: 'error', duration: 8000 })
       return { cancelled: true }
     }
-    const started = await oauthStart(region)
+    if (loginPanels[region]?.url) {
+      const login = loginPanels[region]!
+      publishLogin(region, login.status, login.url, login.expiresAt)
+      return { region }
+    }
+    if (loginPanels[region]?.status === '正在获取登录地址…') return { region }
+    const attempt: { loginId?: string } = {}
+    loginAttempts[region] = attempt
+    const isCurrent = () => !disposed && loginAttempts[region] === attempt
+    publishLogin(region, '正在获取登录地址…')
+    const started = await oauthStart(region).catch(() => ({ error: '无法连接登录服务' }))
+    if (!isCurrent()) { if ('loginId' in started) oauthCancel(started.loginId, region); return { cancelled: true } }
     if ('error' in started) {
+      publishLogin(region, '无法获取登录地址，请重试。')
       ui.showNotification(`无法开始登录：${started.error}`, { type: 'error', duration: 10000 })
       return { error: started.error }
     }
-    const url: string = started.verificationUri
+    attempt.loginId = started.loginId
+    const url = URL.canParse(started.verificationUri) ? new URL(started.verificationUri) : undefined
+    const allowed = region === 'cn' ? ['www.codebuddy.cn','www.workbuddy.cn'] : ['www.workbuddy.ai','www.codebuddy.ai']
+    if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || !allowed.includes(url.hostname)) {
+      oauthCancel(started.loginId, region)
+      publishLogin(region, '登录地址无效或不受信任。')
+      ui.showError('登录地址不在受信任的 WorkBuddy 域名范围内。')
+      return { cancelled: true }
+    }
     const minutes = Math.max(1, Math.round(started.expiresIn / 60))
     ui.showNotification(`正在打开 WorkBuddy 登录页。请在页面上扫码并确认，${minutes} 分钟内有效。`, { type: 'info', duration: 12000 })
-    const opened = await Promise.resolve(ui.openExternal?.(url)).catch(() => false)
-    if (opened !== true) {
-      // The browser could not be opened for the user; hand over the address instead.
-      await ui.showInputBox({ title: 'WorkBuddy 登录', prompt: '浏览器没有自动打开。请复制下面的地址，在浏览器里打开并扫码：', value: url })
-    }
+    const deadline = Date.now() + started.expiresIn * 1000
+    publishLogin(region, '等待扫码授权。如果浏览器未打开，请复制链接。', url.href, deadline)
+    void openLoginPage(url.href).catch(() => false)
     logger.info(`[workbuddy:${region}] sign-in started`)
 
     // The command returns at once: waiting for the scan can take minutes, and the
     // answer arrives as a notification.
     void (async () => {
-      const deadline = Date.now() + started.expiresIn * 1000
-      while (Date.now() < deadline) {
+      while (isCurrent() && Date.now() < deadline) {
         await new Promise((settle) => setTimeout(settle, 2500))
+        if (!isCurrent() || Date.now() >= deadline) break
         let answer: Awaited<ReturnType<typeof oauthPoll>>
         try {
           answer = await oauthPoll(started.loginId, region)
         } catch {
           continue
         }
+        if (!isCurrent()) return
         if (answer.done !== true) continue
         if ('error' in answer) {
-          ui.showNotification(`WorkBuddy 登录没有完成：${answer.error}`, { type: 'error', duration: 10000 })
+          publishLogin(region, /timed out/i.test(answer.error)
+            ? '本次扫码链接已过期，已保存的账号不受影响。'
+            : '本次授权未完成，已保存的账号不受影响。')
           return
         }
+        publishLogin(region, '正在保存账号…')
         const account = answer.account
         try {
           const accountId = await stack.addAccount({
@@ -760,7 +805,9 @@ export async function activate(context: any) {
             ...account.uin === undefined ? {} : { uin: account.uin },
             ...account.enterpriseId === undefined ? {} : { enterpriseId: account.enterpriseId },
           }, 'plugin')
-          const name = account.nickname?.trim() || account.uid
+          publishLogin(region, '登录成功，账号已保存。若是已有账号，会更新原记录。')
+          await sendAccounts(region).catch(() => undefined)
+          const name = account.nickname?.trim() || 'WorkBuddy 账号'
           ui.showNotification(
             `WorkBuddy 登录成功：${name}（${REGION_LABEL[region]}）。点击输入框下方的 WorkBuddy 状态项可以选用它。`,
             { type: 'success', duration: 12000 },
@@ -769,14 +816,16 @@ export async function activate(context: any) {
           await refreshBalance(region)
           await renderStatus()
         } catch (error) {
-          ui.showNotification(`账号已登录，但保存失败：${messageOf(error)}`, { type: 'error', duration: 12000 })
-          logger.error(`[workbuddy:${region}] could not save the signed-in account: ${messageOf(error)}`)
+          publishLogin(region, '授权成功，但账号保存失败。')
+          ui.showNotification('授权成功，但账号保存失败。', { type: 'error', duration: 12000 })
         }
         return
       }
-      ui.showNotification(`WorkBuddy 登录已超时（${minutes} 分钟）。需要的话请重新运行「WorkBuddy: 扫码登录」。`, { type: 'warning', duration: 10000 })
+      if (!isCurrent()) return
+      oauthCancel(started.loginId, region)
+      publishLogin(region, '本次扫码链接已过期，已保存的账号不受影响。')
     })()
-    return { region, loginId: started.loginId }
+    return { region }
   })
 
   const exportCommand = commands.register('exportAccounts', async () => {
@@ -953,12 +1002,15 @@ export async function activate(context: any) {
   const panel = ui.createPanel?.({ id: 'accounts', title: 'WorkBuddy 账号', html: `
 <style>
 body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-background);margin:18px}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}button,select,input[type=search]{font:inherit;color:inherit;background:transparent;border:0;border-radius:999px;padding:7px 12px}button{cursor:pointer}button:hover,select,input[type=search],[aria-pressed=true]{background:var(--alma-muted)}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--alma-primary);outline-offset:2px}#save{background:var(--alma-primary);color:var(--alma-primary-foreground)}#balance{font-size:1.3rem;font-weight:600;letter-spacing:-.025em}p,small{color:var(--alma-muted-foreground)}.account,details{border-bottom:1px solid var(--alma-border);padding:11px 0;min-width:0}.account h3{font-size:inherit;margin:0 0 5px;overflow-wrap:anywhere}.account label{display:inline-flex;align-items:center;gap:5px;margin-right:14px;font-size:.85rem}.account input{accent-color:var(--alma-primary)}summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:baseline;overflow-wrap:anywhere}summary span:last-child{flex:none;font-size:.75rem;border-radius:999px;padding:2px 8px;background:var(--alma-muted)}details p{margin:6px 0 0}input[type=search]{width:100%;box-sizing:border-box;margin-bottom:8px}select{max-width:100%}
+.modelRow{display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(62px,auto) 46px;align-items:center;gap:5px;padding:9px 0;border-bottom:1px solid var(--alma-border)}.modelRow>span{overflow-wrap:anywhere}.modelRow select{width:100%;max-width:106px;padding:4px;font-size:.8rem}.modelHeader{color:var(--alma-muted-foreground);font-size:.75rem}.modelToggle{appearance:none;width:32px;height:18px;border-radius:999px;background:var(--alma-muted);border:1px solid var(--alma-muted-foreground);position:relative;cursor:pointer;margin:auto}.modelToggle:before{content:'';position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--alma-muted-foreground)}.modelToggle:checked{background:var(--alma-primary);border-color:var(--alma-primary)}.modelToggle:checked:before{left:16px;background:var(--alma-primary-foreground)}.modelToggle:disabled{opacity:.5}
+#accountControls{display:grid;gap:18px}#accountControls[hidden]{display:none} .accountSettings,.accountActions,.checkinActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.accountSettings{justify-content:space-between}.accountSettings input{width:5ch;color:inherit;background:var(--alma-muted);border:0;border-radius:999px;padding:5px 9px}.account{display:grid;grid-template-columns:minmax(64px,1fr) 54px 54px;align-items:center;gap:6px;padding:9px 0}.account h3{margin:0}.account label{justify-content:center;margin:0}.accountHeading{color:var(--alma-muted-foreground);font-size:.8rem}.accountHeading span:not(:first-child){text-align:center}#checkinControls h2{font-size:1rem;margin:0 0 7px}#checkinResults{margin:6px 0 0;padding-left:18px;color:var(--alma-muted-foreground)}#loginStatus:empty,#checkinResults:empty{display:none}#loginStatus{margin:0}.saveActions{display:flex;gap:6px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--alma-border)}
+.featureTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:4px;background:var(--alma-muted);border-radius:999px;margin-bottom:20px}.featureTabs button{padding:6px 2px;min-width:0}.featureTabs button[aria-pressed=true]{background:var(--alma-background);font-weight:600}
 </style>
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
-<p id="balance"></p><nav aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
-<section id="info" hidden></section><section id="accountControls"><label>当前账号 <select id="current"></select></label><div id="accounts"></div>
+<p id="balance"></p><nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
 <p id="notice" role="status"></p>
-<button id="save" disabled>保存选择</button><button id="discard">放弃修改</button><button id="signin">扫码登录</button><button id="refresh">刷新</button></section>
+<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
+<div class="saveActions"><button id="save" disabled>保存选择</button><button id="discard">放弃修改</button></div></section>
 <script>
 let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
 const byId = id => document.getElementById(id);
@@ -966,6 +1018,8 @@ function send(action, extra = {}) { alma.postMessage({action, region, ...extra})
 function load() {
   snapshot = undefined;
   byId('accounts').replaceChildren();
+  byId('checkinControls').hidden = byId('attendanceHeading').hidden = region !== 'cn';
+  byId('checkinResults').replaceChildren();
   byId('balance').textContent = '读取中…';
   byId('notice').textContent = '';
   byId('save').disabled = true;
@@ -976,6 +1030,9 @@ function load() {
 for (const key of ['cn','global']) byId(key).onclick = () => { region = key; load(); };
 byId('refresh').onclick = () => send('refresh');
 byId('signin').onclick = () => send('signin');
+byId('loginLink').onclick = () => send('loginLink');
+byId('copyLogin').onclick = () => send('copyLogin');
+byId('cancelLogin').onclick = () => send('cancelLogin');
 function setPage(page) {
   activePage = page;
   const request = ++pageRequest;
@@ -990,12 +1047,37 @@ byId('modelPage').onclick = () => setPage('models');
 byId('capabilityPage').onclick = () => setPage('capabilities');
 byId('diagnosticPage').onclick = () => setPage('diagnostics');
 byId('discard').onclick = load;
+byId('autoCheckin').onchange = event => { event.target.disabled = true; send('autoCheckin', {enabled:event.target.checked}); };
+byId('checkinStatus').onclick = () => send('checkinStatus');
+byId('checkinClaim').onclick = () => send('checkinClaim');
 byId('save').onclick = () => {
   const indices = name => [...byId('accounts').querySelectorAll('input[name='+name+']:checked')].map(input => Number(input.value));
-  send('save', {snapshot, selected:indices('pool'), attendance:indices('attendance'), current:Number(byId('current').value)});
+  send('save', {snapshot, selected:indices('pool'), attendance:indices('attendance'), current:Number(byId('current').value), floor:Number(byId('floor').value)});
 };
 alma.onMessage(message => {
-  if (message.region !== region) return;
+  if (!message || message.region !== region) return;
+  if (typeof message.copyUrl === 'string') {
+    const originalRegion = region;
+    const copy = async () => {
+      try { await navigator.clipboard.writeText(message.copyUrl); }
+      catch {
+        const input = document.createElement('textarea');
+        input.value = message.copyUrl; document.body.append(input); input.select();
+        let copied = false;
+        try { copied = document.execCommand('copy'); } finally { input.remove(); }
+        if (!copied) throw Error('clipboard unavailable');
+      }
+      if (region === originalRegion) byId('notice').textContent = '已复制登录链接';
+    };
+    void copy().catch(() => { if (region === originalRegion) send('copyLoginFallback'); });
+    return;
+  }
+  if (message.login) {
+    byId('loginStatus').textContent = message.login.status;
+    byId('loginLink').hidden = byId('copyLogin').hidden = !message.login.canCopy;
+    byId('cancelLogin').hidden = !message.login.pending;
+    byId('signin').disabled = message.login.pending || message.login.saving;
+  }
   byId('notice').textContent = message.notice || '';
   if (Array.isArray(message.models) && activePage === 'models' && message.request === pageRequest) {
     const search = document.createElement('input'), list = document.createElement('div');
@@ -1004,18 +1086,31 @@ alma.onMessage(message => {
       const query = search.value.trim().toLowerCase();
       const matching = message.models.filter(model => (model.name + ' ' + model.id).toLowerCase().includes(query));
       list.replaceChildren(...matching.map(model => {
-        const detail = document.createElement('details'), summary = document.createElement('summary');
-        const name = document.createElement('span'), price = document.createElement('span'), meta = document.createElement('p');
-        name.textContent = model.name; price.textContent = model.price; meta.textContent = model.details || model.id;
-        summary.append(name,price); detail.append(summary,meta); return detail;
+        const row = document.createElement('div'); row.className = 'modelRow';
+        const name = document.createElement('span'), price = document.createElement('span');
+        name.textContent = model.name; name.title = model.details || model.id; price.textContent = model.price;
+        const enabled = document.createElement('input'); enabled.className = 'modelToggle'; enabled.setAttribute('role','switch'); enabled.setAttribute('aria-label',model.name + '：在 Alma 启用');
+        enabled.type = 'checkbox'; enabled.checked = model.enabled; enabled.disabled = model.enabled === null;
+        enabled.onchange = () => { enabled.disabled = true; send('modelEnable',{model:model.id, enabled:enabled.checked, request:pageRequest}); };
+        const effort = document.createElement('select'); effort.setAttribute('aria-label','默认推理档位');
+        effort.append(new Option('跟随模型默认',''), ...model.levels.map(level => new Option(level,level,false,level === model.effort)));
+        effort.onchange = () => send('modelEffort',{model:model.id, effort:effort.value, request:pageRequest});
+        effort.disabled = !model.levels.length;
+        if (!model.levels.length) effort.replaceChildren(new Option('不适用',''));
+        row.append(name,price,effort,enabled); return row;
       }));
       if (!matching.length) list.textContent = query ? '没有匹配的模型' : '暂无模型，请刷新模型目录。';
     }
-    search.oninput = render; byId('info').replaceChildren(search,list); render();
+    const heading = document.createElement('div'); heading.className = 'modelRow modelHeader';
+    for (const text of ['模型名称','倍率','思考深度','Alma 启用']) { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }
+    search.oninput = render; byId('info').replaceChildren(search,heading,list); render();
   }
   if (message.request === pageRequest && Array.isArray(message.info)) byId('info').replaceChildren(...message.info.map(line => { const item = document.createElement('p'); item.textContent = line; return item; }));
+  if (Array.isArray(message.checkin)) byId('checkinResults').replaceChildren(...message.checkin.map(line => { const item = document.createElement('li'); item.textContent = line; return item; }));
+  if (typeof message.autoCheckin === 'boolean') { byId('autoCheckin').checked = message.autoCheckin; byId('autoCheckin').disabled = false; }
   if (!message.rows) return;
   snapshot = message.snapshot;
+  byId('floor').value = String(message.floor ?? 0);
   byId('balance').textContent = message.balance;
   byId('current').replaceChildren(new Option('跟随桌面端','-1'), ...message.rows.map((row,index) => new Option(row.name,String(index),false,row.fixed)));
   byId('accounts').replaceChildren(...message.rows.map((row, index) => {
@@ -1027,7 +1122,7 @@ alma.onMessage(message => {
     for (const [name,text,checked] of [['pool','加入账号池',row.checked], ...(region === 'cn' ? [['attendance','加入签到名单',row.attendance]] : [])]) {
       const label = document.createElement('label'), input = document.createElement('input');
       input.type = 'checkbox'; input.name = name; input.checked = checked; input.value = String(index);
-      label.append(input, document.createTextNode(text)); group.append(label);
+      input.setAttribute('aria-label',row.name + '：' + text); label.append(input); group.append(label);
     }
     return group;
   }));
@@ -1048,7 +1143,7 @@ load();
     if (snapshots.size > 32) snapshots.delete(snapshot - 32)
     const record = credits[region]
     const savedAttendance: string[] = region === 'cn' ? await storage.local.get('attendance.cn', []) : []
-    panel?.postMessage({ region, snapshot, notice,
+    panel?.postMessage({ region, snapshot, notice, login: { status: loginPanels[region]?.status ?? '', canCopy: !!loginPanels[region]?.url, pending: !!loginPanels[region]?.url || loginPanels[region]?.status === '正在获取登录地址…', saving: loginPanels[region]?.status === '正在保存账号…' }, floor: poolFloor[region], autoCheckin: region === 'cn' && await storage.local.get('attendance.auto.cn', false) === true,
       balance: record.balanceError ? '余额读取失败' : record.balance === undefined ? '余额暂无' : `${pools[region].length ? '账号池总余额' : '余额'} ${formatCredits(record.balance)}`,
       rows: accounts.map((account, index) => ({ name: account.name.trim() || `账号 ${index + 1}`,
         checked: pools[region].includes(account.id),
@@ -1056,18 +1151,135 @@ load();
         current: account.id === current })),
     })
   }
+  let checkingIn = false
+  let disposed = false
+  let autoPaused = false
+  const autoEnabled = async () => !disposed && !autoPaused && await storage.local.get('attendance.auto.cn', false) === true
+  const runCheckins = async (mode: 'status' | 'manual' | 'auto') => {
+    const stack = stacks.cn
+    if (checkingIn || !stack || disposed) return
+    checkingIn = true
+    try {
+      if (mode === 'auto' && !await autoEnabled()) return
+      const saved = await storage.local.get('attendance.cn', [])
+      const accounts = (await visibleAccounts('cn')).filter(account => Array.isArray(saved) && saved.includes(account.id))
+      if (!accounts.length) { if (mode !== 'auto') panel?.postMessage({ region: 'cn', checkin: ['请先勾选并保存签到名单。'] }); return }
+      if (mode === 'manual' && await ui.showConfirmDialog('为已保存名单领取今日签到奖励？', { title: '确认签到' }) !== true) return
+      const results: string[] = []
+      let claimed = false
+      for (const [index, account] of accounts.entries()) {
+        if (disposed || (mode === 'auto' && !await autoEnabled())) break
+        const result = await stack.checkin(account.id, mode !== 'status', async () => {
+          const current = await storage.local.get('attendance.cn', [])
+          if (!Array.isArray(current) || !current.includes(account.id) || disposed || (mode === 'auto' && !await autoEnabled())) return false
+          const key = 'attendance.attempt.cn.' + account.id
+          const last = await storage.local.get(key, 0)
+          const now = Date.now()
+          if (typeof last !== 'number' || now - last < 86400000) return false
+          await storage.local.set(key, now)
+          return !disposed && (mode !== 'auto' || await autoEnabled())
+        }).catch(() => '签到状态或本地记录读取失败')
+        if (result === '签到成功') claimed = true
+        results.push((account.name.trim() || '账号 ' + (index + 1)) + '：' + result)
+      }
+      if (claimed && !disposed) await refreshBalance('cn')
+      if (!disposed) panel?.postMessage({ region: 'cn', checkin: results })
+    } finally { checkingIn = false }
+  }
+  const tickCheckin = () => void runCheckins('auto').catch(() => logger.warn('[workbuddy] 自动签到未完成'))
+  const checkinTimer = setInterval(tickCheckin, 30 * 60_000)
+  tickCheckin()
   const panelSubscription = panel?.onMessage(async (message: any) => {
     const region = message?.region
     if (region !== 'cn' && region !== 'global') return
     try {
       if (message.action === 'load') await sendAccounts(region)
       if (message.action === 'refresh') { await refreshBalance(region); await sendAccounts(region) }
-      if (message.action === 'signin') await commands.execute(`${context.id}.signIn`, region)
-      if (message.action === 'models') panel?.postMessage({ region, request: message.request, models: (await listModels(region)).map(model => ({ id: model.id, name: model.name.replace(/（(?:免费|×[^）]+)）$/, ''), price: model.creditMultiplier === 0 ? '免费' : model.creditMultiplier === undefined ? '倍率未知' : `×${model.creditMultiplier}`, details: (model.description ?? '').split(' · ').slice(1).join(' · ') })) })
-      if (message.action === 'capabilities') panel?.postMessage({ region, request: message.request, info: ['生图与生视频：通过 WorkBuddy 工具调用，可能扣积分。', region === 'cn' ? '签到：可以保存独立名单；执行入口待确认受支持的接口。' : '国际版不支持签到。'] })
+      if (message.action === 'cancelLogin') {
+        const attempt = loginAttempts[region]
+        if (loginPanels[region]?.url || loginPanels[region]?.status === '正在获取登录地址…') {
+          delete loginAttempts[region]
+          if (attempt?.loginId) oauthCancel(attempt.loginId, region)
+          publishLogin(region, '已取消添加账号。')
+        }
+        return
+      }
+      if (['loginLink', 'copyLogin', 'copyLoginFallback'].includes(message.action)) {
+        const login = loginPanels[region]
+        const url = login?.url
+        if (!url || (login.expiresAt ?? 0) <= Date.now()) {
+          panel?.postMessage({ region, notice: '登录链接已失效，请等本次扫码结束后重新添加账号。' }); return
+        }
+        if (message.action === 'loginLink') {
+          const opened = await openLoginPage(url).catch(() => false)
+          panel?.postMessage({ region, notice: opened === true ? '已请求打开默认浏览器。若未弹出，请复制链接。' : '未能打开浏览器，请复制链接。' })
+        } else if (message.action === 'copyLogin') panel?.postMessage({ region, copyUrl: url })
+        else void ui.showInputBox({ title: 'WorkBuddy 登录', prompt: '无法直接写入剪贴板，请手动复制地址。', value: url }).catch(() => undefined)
+        return
+      }
+      if (message.action === 'signin') {
+        panel?.postMessage({region, notice:'正在打开登录页；扫码完成后请刷新账号列表。'})
+        await commands.execute(`${context.id}.signIn`, region)
+        return
+      }
+      if (['models','modelEnable','modelEffort','modelTest'].includes(message.action)) {
+        const models = await listModels(region)
+        const stack = stacks[region]
+        const target = models.find(model => model.id === message.model)
+        const port = /^\d+$/.test(process.env.ALMA_PORT ?? '') ? process.env.ALMA_PORT : '23001'
+        const endpoint = 'http://127.0.0.1:' + port + '/api/providers/' + encodeURIComponent('plugin:' + context.id + ':' + PROVIDER_ID[region]) + '/models'
+        const readEnabled = async (): Promise<string[] | null> => {
+          const response = await fetch(endpoint, {signal:AbortSignal.timeout(5000)}).catch(() => null)
+          if (!response?.ok) return null
+          const payload = await response.json().catch(() => null)
+          return Array.isArray(payload?.data) && payload.data.every((id: unknown) => typeof id === 'string') ? payload.data : null
+        }
+        if (stack) for (const model of models) {
+          const saved = await storage.local.get('effort.' + region + '.' + model.id, '')
+          if (typeof saved === 'string' && model.capabilities.reasoningLevels?.includes(saved)) stack.defaultEfforts.set(model.id, saved)
+        }
+        let notice = ''
+        let enabled = await readEnabled()
+        if (message.action === 'modelEnable' && target && enabled && typeof message.enabled === 'boolean') {
+          const ids = enabled.filter(id => id !== target.id)
+          if (message.enabled) ids.push(target.id)
+          const response = await fetch(endpoint, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({models:ids}),signal:AbortSignal.timeout(5000)})
+          notice = response.ok ? '已更新启用状态' : '保存失败，请在 Alma 模型设置中重试'
+          enabled = await readEnabled()
+        }
+        if (message.action === 'modelEffort' && stack && target && typeof message.effort === 'string' && (message.effort === '' || target.capabilities.reasoningLevels?.includes(message.effort))) {
+          await storage.local.set('effort.' + region + '.' + target.id, message.effort)
+          if (message.effort) stack.defaultEfforts.set(target.id,message.effort)
+          else stack.defaultEfforts.delete(target.id)
+          notice = '已保存默认推理档位'
+        }
+        if (message.action === 'modelTest' && stack && target) {
+          if (await ui.showConfirmDialog(`用 ${target.name} 发送一条最小测试请求？可能扣除积分。`, {title:'确认模型测试'}) !== true) return
+          const response = await stack.fetch(stack.baseUrl() + '/chat/completions', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:target.id,messages:[{role:'system',content:'Reply briefly.'},{role:'user',content:'OK?'}],max_tokens:16,stream:false}),signal:AbortSignal.timeout(20000)}).catch(() => null)
+          const payload = response?.ok ? await response.json().catch(() => null) : null
+          notice = payload?.choices?.[0]?.message?.content ? '模型测试通过' : response ? '模型测试未通过（HTTP ' + response.status + '）' : '模型测试未完成：超时或连接异常'
+        }
+        if (!enabled && !notice) notice = '无法读取启用列表，请使用 Alma 模型设置。'
+        panel?.postMessage({ region, request:message.request, notice, models:models.map(model => ({ id:model.id, name:model.name.replace(/（(?:免费|×[^）]+)）$/, ''), price:model.creditMultiplier === 0 ? '免费' : model.creditMultiplier === undefined ? '倍率未知' : '×' + model.creditMultiplier, details:model.description, enabled:enabled ? enabled.includes(model.id) : null, effort:stack?.defaultEfforts.get(model.id) ?? '', levels:model.capabilities.reasoningLevels ?? [] })) })
+      }
+      if (message.action === 'capabilities') panel?.postMessage({ region, request: message.request, info: ['生图与生视频：通过 WorkBuddy 工具调用，可能扣积分。', region === 'cn' ? '签到：在账号页查看状态或手动领取；自动签到默认关闭。' : '国际版不支持签到。'] })
       if (message.action === 'diagnostics') {
         const record = credits[region]
-        panel?.postMessage({ region, request: message.request, info: [`连接状态：${await regionHasCredential(region) ? '已连接' : '未连接'}`, `余额刷新：${record.balanceError ? '失败' : record.balanceAt ? clock(record.balanceAt) : '暂无'}`] })
+        panel?.postMessage({ region, request: message.request, info: [`连接状态：${await regionHasCredential(region) ? '已连接' : '未连接'}`, `余额刷新：${record.balanceError ? '失败' : record.balanceAt ? clock(record.balanceAt) : '暂无'}`, `账号池成员：${pools[region].length} 个；符合当前余额条件：${pools[region].filter(id => !healthOf(region,id).exhausted && (poolFloor[region] === 0 || (healthOf(region,id).balance ?? 0) >= poolFloor[region])).length} 个`, `积分下限：${poolFloor[region] || '关闭'}`] })
+      }
+      if (region === 'cn' && message.action === 'autoCheckin' && typeof message.enabled === 'boolean') {
+        if (!message.enabled) autoPaused = true
+        try {
+          if (!message.enabled || await ui.showConfirmDialog('仅为已保存签到名单自动领取奖励，是否开启？', {title: '自动签到'}) === true) {
+            await storage.local.set('attendance.auto.cn', message.enabled)
+            autoPaused = !message.enabled
+          }
+        } finally { panel?.postMessage({region, autoCheckin: await autoEnabled()}) }
+        return
+      }
+      if (region === 'cn' && (message.action === 'checkinStatus' || message.action === 'checkinClaim')) {
+        await runCheckins(message.action === 'checkinClaim' ? 'manual' : 'status')
+        return
       }
       if (message.action !== 'save') return
       const previous = snapshots.get(message.snapshot)
@@ -1080,6 +1292,9 @@ load();
       const attendance = region === 'cn' ? decode(message.attendance) : []
       const nextAccount = message.current === -1 ? '' : resolveIndex(message.current)
       if (nextAccount === undefined || nextPool.some(id => id === undefined) || attendance.some(id => id === undefined)) { await sendAccounts(region, '账号列表已变化，请重新选择。'); return }
+      if (typeof message.floor !== 'number' || !Number.isFinite(message.floor) || message.floor < 0) { panel?.postMessage({region, notice:'积分下限必须是非负数。'}); return }
+      await storage.local.set('pool.floor.' + region, message.floor)
+      poolFloor[region] = message.floor
       if (region === 'cn') await storage.local.set('attendance.cn', attendance)
       await storage.local.set(accountKey(region), nextAccount)
       await storage.local.set(poolKey(region), nextPool)
@@ -1100,6 +1315,12 @@ load();
 
   return {
     dispose() {
+      disposed = true
+      for (const region of REGIONS) {
+        const id = loginAttempts[region]?.loginId
+        if (id) oauthCancel(id, region)
+      }
+      clearInterval(checkinTimer)
       panelSubscription?.dispose()
       panelCommand.dispose()
       panel?.dispose()

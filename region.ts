@@ -375,6 +375,8 @@ export class RegionStack {
    * into a streaming one: the engine only answers with a stream, so the reply is
    * collected back into one JSON object for callers that asked for plain JSON.
    */
+  readonly defaultEfforts = new Map<string, string>()
+
   readonly fetch: typeof globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const headers = new Headers(init?.headers)
@@ -391,11 +393,13 @@ export class RegionStack {
             parsed.max_tokens = parsed.max_completion_tokens
             delete parsed.max_completion_tokens
           }
+          const effort = this.defaultEfforts.get(parsed.model)
+          if (effort && !Object.hasOwn(parsed, 'reasoning_effort') && !Object.hasOwn(parsed, 'reasoning')) parsed.reasoning_effort = effort
           if (parsed.stream !== true) {
             parsed.stream = true
             collect = true
-            body = JSON.stringify(parsed)
           }
+          body = JSON.stringify(parsed)
         }
       } catch {
         // Not JSON: send it unchanged and let the endpoint answer.
@@ -443,6 +447,24 @@ export class RegionStack {
   /** Save a login that was just signed in or imported into this region's own vault. Returns its account id. */
   async addAccount(credential: Record<string, unknown>, owner: 'plugin' | 'import'): Promise<string> {
     return this.store.addOAuthAccount(credential, owner)
+  }
+
+  async checkin(accountId: string, claim = false, reserve?: () => Promise<boolean>): Promise<string> {
+    if (this.region !== 'cn') return '该区域不支持签到'
+    const credential = await this.store.credentialFor(accountId)
+    if (!credential || !Number.isFinite(credential.expiresAtMs) || credential.expiresAtMs <= Date.now()) return '登录不可用，请重新登录'
+    if (credential.enterpriseId) return '企业账号不支持个人签到'
+    const status = await this.client.fetchCheckinStatus(credential)
+    if (status?.todayCheckedIn === true) return '今日已签到'
+    if (status?.active !== true || status.todayCheckedIn !== false) return '暂无可领取的签到奖励'
+    if (!claim) return '今日未签到'
+    if (reserve && !await reserve()) return '最近 24 小时已尝试或授权已关闭'
+    try {
+      await this.client.claimDailyCheckin(credential)
+      return '签到成功'
+    } catch {
+      return '领取结果未确认，请先刷新签到状态'
+    }
   }
 
   // ---- Media (image and video generation) ------------------------------------

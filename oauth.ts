@@ -95,6 +95,10 @@ export type WorkBuddyOAuthPollResult =
 /** In-process session map. Deliberately not persisted: a restart cancels. */
 const sessions = new Map<string, LoginSession>()
 
+export function oauthCancel(loginId: string, region: WorkBuddyRegion): void {
+  if (sessions.get(loginId)?.region === region) sessions.delete(loginId)
+}
+
 /**
  * The billing base a login for `region` should start from.
  *
