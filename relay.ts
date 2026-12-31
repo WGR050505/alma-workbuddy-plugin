@@ -16,12 +16,14 @@ interface RelayState {
   targets: Map<string, RelayTarget>
   closeTimer?: ReturnType<typeof setTimeout>
 }
-const KEY = Symbol.for('alma.workbuddy.loopback-relay')
+// The plugin reloader gives each build a fresh module scope; the process object
+// is the shared place where the listener can outlive that replacement.
+const KEY = '__almaWorkBuddyLoopbackRelay'
 type RelayHolder = { state?: RelayState; starting?: Promise<RelayState> }
 
 function holder(): RelayHolder {
-  const global = globalThis as any
-  return (global[KEY] ??= {}) as RelayHolder
+  const host = process as any
+  return (host[KEY] ??= {}) as RelayHolder
 }
 
 async function ensureRelay(): Promise<RelayState> {

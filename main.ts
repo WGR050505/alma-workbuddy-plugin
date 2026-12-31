@@ -1003,14 +1003,15 @@ export async function activate(context: any) {
 <style>
 body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-background);margin:18px}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}button,select,input[type=search]{font:inherit;color:inherit;background:transparent;border:0;border-radius:999px;padding:7px 12px}button{cursor:pointer}button:hover,select,input[type=search],[aria-pressed=true]{background:var(--alma-muted)}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--alma-primary);outline-offset:2px}#save{background:var(--alma-primary);color:var(--alma-primary-foreground)}#balance{font-size:1.3rem;font-weight:600;letter-spacing:-.025em}p,small{color:var(--alma-muted-foreground)}.account,details{border-bottom:1px solid var(--alma-border);padding:11px 0;min-width:0}.account h3{font-size:inherit;margin:0 0 5px;overflow-wrap:anywhere}.account label{display:inline-flex;align-items:center;gap:5px;margin-right:14px;font-size:.85rem}.account input{accent-color:var(--alma-primary)}summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:baseline;overflow-wrap:anywhere}summary span:last-child{flex:none;font-size:.75rem;border-radius:999px;padding:2px 8px;background:var(--alma-muted)}details p{margin:6px 0 0}input[type=search]{width:100%;box-sizing:border-box;margin-bottom:8px}select{max-width:100%}
 .modelRow{display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(62px,auto) 46px;align-items:center;gap:5px;padding:9px 0;border-bottom:1px solid var(--alma-border)}.modelRow>span{overflow-wrap:anywhere}.modelRow select{width:100%;max-width:106px;padding:4px;font-size:.8rem}.modelHeader{color:var(--alma-muted-foreground);font-size:.75rem}.modelToggle{appearance:none;width:32px;height:18px;border-radius:999px;background:var(--alma-muted);border:1px solid var(--alma-muted-foreground);position:relative;cursor:pointer;margin:auto}.modelToggle:before{content:'';position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--alma-muted-foreground)}.modelToggle:checked{background:var(--alma-primary);border-color:var(--alma-primary)}.modelToggle:checked:before{left:16px;background:var(--alma-primary-foreground)}.modelToggle:disabled{opacity:.5}
-#accountControls{display:grid;gap:18px}#accountControls[hidden]{display:none} .accountSettings,.accountActions,.checkinActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.accountSettings{justify-content:space-between}.accountSettings input{width:5ch;color:inherit;background:var(--alma-muted);border:0;border-radius:999px;padding:5px 9px}.account{display:grid;grid-template-columns:minmax(64px,1fr) 54px 34px 54px;align-items:center;gap:4px;padding:9px 0}.accountOrder{display:flex;justify-content:center;gap:2px}.accountOrder[hidden]{display:none}.accountOrder button{padding:2px 4px;min-width:0;font-size:.75rem;line-height:1.2}.account h3{margin:0}.account label{justify-content:center;margin:0}.accountHeading{color:var(--alma-muted-foreground);font-size:.8rem}.accountHeading span:not(:first-child){text-align:center}#checkinControls h2{font-size:1rem;margin:0 0 7px}#checkinResults{margin:6px 0 0;padding-left:18px;color:var(--alma-muted-foreground)}#loginStatus:empty,#checkinResults:empty{display:none}#loginStatus{margin:0}.saveActions{display:flex;gap:6px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--alma-border)}
+#accountControls{display:grid;gap:18px}#accountControls[hidden]{display:none} .accountSettings,.accountActions,.checkinActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.accountSettings{justify-content:space-between}.accountSettings input{width:5ch;color:inherit;background:var(--alma-muted);border:0;border-radius:999px;padding:5px 9px}.account{display:grid;grid-template-columns:minmax(64px,1fr) 54px 54px 42px;align-items:center;gap:4px;padding:9px 0}.accountOrder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1;grid-column:4}.accountOrder[hidden]{display:none}.orderRank{font-size:.7rem;color:var(--alma-muted-foreground);font-variant-numeric:tabular-nums}.orderArrows{display:flex;gap:2px}.accountOrder button{padding:1px 3px;min-width:0;font-size:.65rem;line-height:1.2}.account h3{margin:0}.account label{justify-content:center;margin:0}.accountHeading{color:var(--alma-muted-foreground);font-size:.8rem}.accountHeading span:not(:first-child){text-align:center}.accountHeading span:last-child{grid-column:4}#checkinControls h2{font-size:1rem;margin:0 0 7px}#checkinResults{margin:6px 0 0;padding-left:18px;color:var(--alma-muted-foreground)}#loginStatus:empty,#checkinResults:empty{display:none}#loginStatus{margin:0}.saveActions{display:flex;gap:6px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--alma-border)}
 .featureTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:4px;background:var(--alma-muted);border-radius:999px;margin-bottom:20px}.featureTabs button{padding:6px 2px;min-width:0}.featureTabs button[aria-pressed=true]{background:var(--alma-background);font-weight:600}
 .modelName{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.modelBadge{font-size:.68rem;line-height:1.4;padding:1px 5px;border-radius:999px;white-space:nowrap;font-weight:600}.modelBadge.promo{background:color-mix(in srgb,var(--alma-primary) 16%,transparent);color:var(--alma-primary)}.modelBadge.pro{background:color-mix(in srgb,var(--alma-muted-foreground) 18%,transparent);color:var(--alma-foreground)}
+.infoPage{display:grid;gap:0}.infoSection{padding:12px 0;border-bottom:1px solid var(--alma-border)}.infoSection h2{font-size:.9rem;margin:0 0 8px}.infoRow{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:4px 0}.infoRow>span:first-child{color:var(--alma-muted-foreground);flex:none}.infoRow>span:last-child{text-align:right;overflow-wrap:anywhere}.infoModels{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}.infoModels span{font-size:.78rem;background:var(--alma-muted);border-radius:999px;padding:3px 8px}.infoFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}.infoFooter small{color:var(--alma-muted-foreground);line-height:1.4}
 </style>
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
 <p id="balance"></p><nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
 <p id="notice" role="status"></p>
-<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><div><div class="account accountHeading"><span>账号</span><span>入池</span><span></span><span id="attendanceHeading">签到</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
+<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
 <div class="saveActions"><button id="save" disabled>保存选择</button><button id="discard">放弃修改</button></div></section>
 <script>
 let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
@@ -1034,13 +1035,30 @@ byId('signin').onclick = () => send('signin');
 byId('loginLink').onclick = () => send('loginLink');
 byId('copyLogin').onclick = () => send('copyLogin');
 byId('cancelLogin').onclick = () => send('cancelLogin');
+function updateOrderRanks() {
+  let remaining = 0;
+  for (const row of byId('accounts').children) {
+    const checked = row.querySelector('input[name=pool]').checked;
+    const order = row.querySelector('.accountOrder');
+    if (order) order.hidden = !checked;
+    if (!checked) continue;
+    remaining += 1;
+    row.querySelector('.orderRank').textContent = String(remaining);
+  }
+  const rows = [...byId('accounts').children].filter(row => row.querySelector('input[name=pool]').checked);
+  rows.forEach((row, index) => {
+    const buttons = row.querySelectorAll('.accountOrder button');
+    buttons[0].disabled = index === 0;
+    buttons[1].disabled = index === rows.length - 1;
+  });
+}
 function setPage(page) {
   activePage = page;
   const request = ++pageRequest;
   for (const [key,id] of Object.entries({accounts:'accountPage',models:'modelPage',capabilities:'capabilityPage',diagnostics:'diagnosticPage'})) byId(id).setAttribute('aria-pressed',String(page === key));
   byId('accountControls').hidden = page !== 'accounts';
   byId('info').hidden = page === 'accounts';
-  byId('info').textContent = '';
+  byId('info').textContent = page === 'accounts' ? '' : '读取中…';
   if (page !== 'accounts') send(page, {request});
 }
 byId('accountPage').onclick = () => setPage('accounts');
@@ -1055,6 +1073,79 @@ byId('save').onclick = () => {
   const indices = name => [...byId('accounts').querySelectorAll('input[name='+name+']:checked')].map(input => Number(input.value));
   send('save', {snapshot, selected:indices('pool'), attendance:indices('attendance'), current:Number(byId('current').value), floor:Number(byId('floor').value)});
 };
+function infoSection(title, rows) {
+  const box = document.createElement('div'); box.className = 'infoSection';
+  const heading = document.createElement('h2'); heading.textContent = title; box.append(heading);
+  for (const [label, value] of rows) {
+    const line = document.createElement('div'); line.className = 'infoRow';
+    const left = document.createElement('span'), right = document.createElement('span');
+    left.textContent = label; right.textContent = value === '' || value === undefined ? '—' : String(value);
+    line.append(left, right); box.append(line);
+  }
+  return box;
+}
+function modelChips(models) {
+  const box = document.createElement('div'); box.className = 'infoModels';
+  for (const model of models) { const chip = document.createElement('span'); chip.textContent = model.name; chip.title = model.id; box.append(chip); }
+  return box;
+}
+function pageFooter(noteText) {
+  const box = document.createElement('div'); box.className = 'infoFooter';
+  const button = document.createElement('button'); button.textContent = '重新检查'; button.onclick = () => setPage(activePage);
+  const note = document.createElement('small'); note.textContent = noteText;
+  box.append(button, note); return box;
+}
+function renderCapability(data) {
+  const page = document.createElement('div'); page.className = 'infoPage';
+  page.append(infoSection('连接与对话', [
+    ['连接状态', data.connected ? '已连接' : '未连接，请先在账号页登录'],
+    ['对话模型', data.stackReady ? data.modelCount + ' 个' : '引擎未启动'],
+    ['账号池', data.poolCount ? data.poolCount + ' 个账号' : '未启用'],
+  ]));
+  const media = infoSection('媒体工具', [
+    ['生图 / 改图', data.imageModels.length ? data.imageModels.length + ' 个模型' : (data.mediaError || '当前区域没有可用模型')],
+    ['生视频', data.videoModels.length ? data.videoModels.length + ' 个模型' : (data.mediaError || '当前区域没有可用模型')],
+    ['AI 工具', data.stackReady ? 'workbuddy.draw_image · workbuddy.draw_video' : '引擎未启动'],
+  ]);
+  if (data.imageModels.length) { const label = document.createElement('small'); label.textContent = '生图模型'; media.append(label, modelChips(data.imageModels)); }
+  if (data.videoModels.length) { const label = document.createElement('small'); label.textContent = '视频模型'; media.append(label, modelChips(data.videoModels)); }
+  page.append(media);
+  page.append(infoSection('账号功能', [
+    ['每日签到', data.checkin ? (data.autoCheckin ? '自动签到已开启' : '自动签到关闭，可在账号页手动签到') : '国际版不支持签到'],
+  ]));
+  page.append(pageFooter('生图和生视频每次调用会真实扣除积分。'));
+  byId('info').replaceChildren(page);
+}
+function renderDiagnostics(data) {
+  const page = document.createElement('div'); page.className = 'infoPage';
+  const timeText = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '暂无';
+  const shortTime = value => value ? new Date(value).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '暂无';
+  const labelText = Object.entries(data.labels || {}).map(([label, count]) => label + ' ' + count).join(' · ') || '无';
+  page.append(infoSection('连接', [
+    ['引擎', data.stackReady ? '已启动 · dsh-connect-workbuddy ' + data.engineVersion : '未启动'],
+    ['登录状态', data.connected ? '已连接' : '未连接'],
+    ['本机接口', data.endpoint || '未就绪'],
+    ['扫码会话', data.loginBusy ? '等待中' : '无'],
+  ]));
+  page.append(infoSection('账号与余额', [
+    ['账号池', data.poolCount + ' 个成员 · ' + data.eligibleCount + ' 个符合余额条件'],
+    ['积分下限', data.floor > 0 ? '低于 ' + data.floor + ' 暂不入池' : '关闭'],
+    ['余额读取', data.balanceError ? '最近一次失败' : data.balanceAt ? '成功 · ' + shortTime(data.balanceAt) : '暂无'],
+    ['余额数值', data.balanceKnown ? '已获取' : '暂无'],
+  ]));
+  page.append(infoSection('模型目录', [
+    ['缓存模型', data.modelCount + ' 个'],
+    ['更新时间', timeText(data.modelAt)],
+    ['官方标签', labelText],
+  ]));
+  page.append(infoSection('后台任务', [
+    ['自动签到', data.autoCheckin ? '运行中' : (data.autoPaused ? '已手动暂停' : '关闭')],
+    ['签到任务', data.checkinRunning ? '正在执行' : '空闲'],
+    ['诊断时间', timeText(data.at)],
+  ]));
+  page.append(pageFooter('仅显示状态与本机接口，不显示账号 ID、令牌或登录文件。'));
+  byId('info').replaceChildren(page);
+}
 alma.onMessage(message => {
   if (!message || message.region !== region) return;
   if (typeof message.copyUrl === 'string') {
@@ -1114,6 +1205,8 @@ alma.onMessage(message => {
     for (const text of ['模型名称','倍率','思考深度','Alma 启用']) { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }
     search.oninput = render; byId('info').replaceChildren(search,heading,list); render();
   }
+  if (message.request === pageRequest && activePage === 'capabilities' && message.capability) renderCapability(message.capability);
+  if (message.request === pageRequest && activePage === 'diagnostics' && message.diagnostic) renderDiagnostics(message.diagnostic);
   if (message.request === pageRequest && Array.isArray(message.info)) byId('info').replaceChildren(...message.info.map(line => { const item = document.createElement('p'); item.textContent = line; return item; }));
   if (Array.isArray(message.checkin)) byId('checkinResults').replaceChildren(...message.checkin.map(line => { const item = document.createElement('li'); item.textContent = line; return item; }));
   if (typeof message.autoCheckin === 'boolean') { byId('autoCheckin').checked = message.autoCheckin; byId('autoCheckin').disabled = false; }
@@ -1130,9 +1223,12 @@ alma.onMessage(message => {
     group.append(title);
     const order = document.createElement('div'); order.className = 'accountOrder';
     order.hidden = !row.checked;
+    const rank = document.createElement('span'); rank.className = 'orderRank';
+    const arrows = document.createElement('span'); arrows.className = 'orderArrows';
+    order.append(rank, arrows);
     for (const [direction, caption] of [['up','上移'],['down','下移']]) {
       const button = document.createElement('button');
-      button.textContent = direction === 'up' ? '↑' : '↓';
+      button.textContent = direction === 'up' ? '▲' : '▼';
       button.setAttribute('aria-label',row.name + '：' + caption + '入池顺序');
       button.onclick = () => {
         const siblingKey = direction === 'up' ? 'previousElementSibling' : 'nextElementSibling';
@@ -1141,19 +1237,21 @@ alma.onMessage(message => {
         if (sibling) {
           if (direction === 'up') sibling.before(group);
           else sibling.after(group);
+          updateOrderRanks();
         }
       };
-      order.append(button);
+      arrows.append(button);
     }
     for (const [name,text,checked] of [['pool','加入账号池',row.checked], ...(region === 'cn' ? [['attendance','加入签到名单',row.attendance]] : [])]) {
       const label = document.createElement('label'), input = document.createElement('input');
       input.type = 'checkbox'; input.name = name; input.checked = checked; input.value = String(index);
-      if (name === 'pool') input.onchange = () => { order.hidden = !input.checked; };
+      if (name === 'pool') input.onchange = () => { order.hidden = !input.checked; updateOrderRanks(); };
       input.setAttribute('aria-label',row.name + '：' + text); label.append(input); group.append(label);
-      if (name === 'pool') group.append(order);
     }
+    group.append(order);
     return group;
   }));
+  updateOrderRanks();
   byId('save').disabled = false;
 });
 load();
@@ -1292,10 +1390,57 @@ load();
         if (!enabled && !notice) notice = '无法读取启用列表，请使用 Alma 模型设置。'
         panel?.postMessage({ region, request:message.request, notice, models:models.map(model => ({ id:model.id, name:model.name.replace(/（(?:免费|×[^）]+)）$/, '').replace(model.promoLabel ? ' · ' + model.promoLabel : '', ''), badge:model.promoLabel ?? '', price:model.creditMultiplier === 0 ? '免费' : model.creditMultiplier === undefined ? '倍率未知' : '×' + model.creditMultiplier, details:model.description, enabled:enabled ? enabled.includes(model.id) : null, effort:stack?.defaultEfforts.get(model.id) ?? '', levels:model.capabilities.reasoningLevels ?? [] })) })
       }
-      if (message.action === 'capabilities') panel?.postMessage({ region, request: message.request, info: ['生图与生视频：通过 WorkBuddy 工具调用，可能扣积分。', region === 'cn' ? '签到：在账号页查看状态或手动领取；自动签到默认关闭。' : '国际版不支持签到。'] })
+      if (message.action === 'capabilities') {
+        const stack = stacks[region]
+        const connected = await regionHasCredential(region)
+        let modelCount = 0
+        try { modelCount = (await listModels(region)).length } catch { /* the count is optional here */ }
+        let media: any[] = []
+        let mediaError = ''
+        if (connected && stack) {
+          try { media = await stack.fetchMediaModels() } catch { mediaError = '媒体模型列表读取失败，可稍后重试' }
+        }
+        const mediaOf = (kind: string) => media.filter(model => Array.isArray(model?.tags) && model.tags.some((tag: unknown) => typeof tag === 'string' && tag.includes(kind))).map(model => ({ name: String(model.name ?? model.id), id: String(model.id) }))
+        panel?.postMessage({ region, request: message.request, capability: {
+          connected,
+          stackReady: !!stack,
+          modelCount,
+          checkin: region === 'cn',
+          autoCheckin: region === 'cn' && await autoEnabled(),
+          poolCount: pools[region].length,
+          imageModels: mediaOf('image'),
+          videoModels: mediaOf('video'),
+          mediaError,
+        } })
+      }
       if (message.action === 'diagnostics') {
         const record = credits[region]
-        panel?.postMessage({ region, request: message.request, info: [`连接状态：${await regionHasCredential(region) ? '已连接' : '未连接'}`, `余额刷新：${record.balanceError ? '失败' : record.balanceAt ? clock(record.balanceAt) : '暂无'}`, `账号池成员：${pools[region].length} 个；符合当前余额条件：${pools[region].filter(id => !healthOf(region,id).exhausted && (poolFloor[region] === 0 || (healthOf(region,id).balance ?? 0) >= poolFloor[region])).length} 个`, `积分下限：${poolFloor[region] || '关闭'}`] })
+        const cached = await storage.local.get<any>(modelsKey(region), undefined).catch(() => undefined)
+        const cachedModels: any[] = Array.isArray(cached?.models) ? cached.models : []
+        const labels: Record<string, number> = {}
+        for (const model of cachedModels) if (typeof model?.promoLabel === 'string' && model.promoLabel) labels[model.promoLabel] = (labels[model.promoLabel] ?? 0) + 1
+        const stack = stacks[region]
+        const eligible = pools[region].filter(id => !healthOf(region, id).exhausted && (poolFloor[region] === 0 || (healthOf(region, id).balance ?? 0) >= poolFloor[region])).length
+        panel?.postMessage({ region, request: message.request, diagnostic: {
+          at: Date.now(),
+          connected: await regionHasCredential(region),
+          stackReady: !!stack,
+          engineVersion,
+          balanceError: !!record.balanceError,
+          balanceKnown: typeof record.balance === 'number' && Number.isFinite(record.balance),
+          balanceAt: record.balanceAt ?? null,
+          poolCount: pools[region].length,
+          eligibleCount: eligible,
+          floor: poolFloor[region] || 0,
+          modelCount: cachedModels.length,
+          modelAt: cached?.at ?? null,
+          labels,
+          autoCheckin: region === 'cn' && await autoEnabled(),
+          autoPaused: region === 'cn' && autoPaused,
+          checkinRunning: checkingIn,
+          endpoint: stack?.baseUrl() ?? '',
+          loginBusy: !!loginPanels[region]?.url,
+        } })
       }
       if (region === 'cn' && message.action === 'autoCheckin' && typeof message.enabled === 'boolean') {
         if (!message.enabled) autoPaused = true
