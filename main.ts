@@ -110,6 +110,28 @@ export async function activate(context: any) {
     const retryAt = healthOf(region, accountId).lastFailure?.retryAt
     return typeof retryAt === 'number' && retryAt > Date.now()
   }
+  const waitForPause = async (region: Region, modelId: string | undefined, signal?: AbortSignal): Promise<number> => {
+    if (region !== 'cn' || !modelId) return 0
+    const started = Date.now()
+    let announced = 0
+    for (;;) {
+      const until = pauseUntil(region, modelId)
+      if (!until) return 0
+      if (await storage.local.get('pool.autoWait.cn', false).catch(() => false) !== true) return until
+      const deadline = started + 5 * 60 * 60_000
+      if (Date.now() >= deadline) return until
+      if (until > announced) {
+        announced = until
+        setTimeout(() => { try { panel?.postMessage({ region, notice: `模型限流冷却中，等待至 ${clock(until)} 后重试…` }) } catch { /* panel may not be ready */ } }, 0)
+      }
+      const wait = Math.max(500, Math.min(5000, until - Date.now(), deadline - Date.now()))
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, wait)
+        signal?.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+      })
+      if (signal?.aborted) return 0
+    }
+  }
   const failureLabel = (kind: string): string => ({ hard_credit: '积分不足', soft_rate: '限流', server: '上游或网络错误', gateway_auth: '网关认证拒绝', credential: '登录失效', model_not_found: '模型不可用', client: '请求无效', channel_reject: '渠道校验拒绝', model_busy: '模型繁忙', model_queue: '排队中' }[kind] ?? '请求失败')
   /** Display names of the accounts last found on this machine. */
   const accountNames: Record<Region, Record<string, string>> = { cn: {}, global: {} }
@@ -184,6 +206,12 @@ export async function activate(context: any) {
     const engine = await loadEngine(location, join(storageRoot, 'engine'))
     engineVersion = engine.version
     logger.info(`[workbuddy] engine ready: dsh-connect-workbuddy ${engine.version}`)
+    const savedPauses = await storage.local.get('pool.pauses.cn', {}).catch(() => undefined)
+    if (savedPauses && typeof savedPauses === 'object' && !Array.isArray(savedPauses)) {
+      for (const [modelId, pause] of Object.entries(savedPauses)) {
+        if (pause && typeof pause === 'object' && Number.isFinite((pause as any).until) && (pause as any).until > Date.now()) modelPauses.cn[modelId] = { until: (pause as any).until, hits: {} }
+      }
+    }
 
     for (const region of REGIONS) {
       try {
@@ -203,8 +231,8 @@ export async function activate(context: any) {
           // Account pool. The engine asks before each request which account should serve,
           // asks again after a failed attempt for the next one, and asks at the end why
           // nothing was left. Only a lack of credits takes an account out of the pool.
-          prepareAccount: async (_signal: AbortSignal | undefined, modelId?: string) => {
-            const pausedUntil = pauseUntil(region, modelId)
+          prepareAccount: async (signal: AbortSignal | undefined, modelId?: string) => {
+            const pausedUntil = await waitForPause(region, modelId, signal)
             if (pausedUntil) return pausedUntil
             const target = stacks[region]
             if (target === undefined || pools[region].length === 0) return
@@ -248,6 +276,7 @@ export async function activate(context: any) {
               const minutes = [5, 10, 20, 40, 60][Math.min(Object.keys(current.hits).length - 1, 4)]
               current.until = Math.max(current.until, now + minutes * 60_000, retryAt)
               modelPauses.cn[failure.modelId] = current
+              void storage.local.set('pool.pauses.cn', modelPauses.cn).catch(() => undefined)
               logger.warn(`[workbuddy:cn] model paused after a rate limit until ${new Date(current.until).toLocaleTimeString('zh-CN', { hour12: false })}`)
             }
           },
@@ -1048,12 +1077,12 @@ body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-
 .featureTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:4px;background:var(--alma-muted);border-radius:999px;margin-bottom:20px}.featureTabs button{padding:6px 2px;min-width:0}.featureTabs button[aria-pressed=true]{background:var(--alma-background);font-weight:600}
 .modelName{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.modelBadge{font-size:.68rem;line-height:1.4;padding:1px 5px;border-radius:999px;white-space:nowrap;font-weight:600}.modelBadge.promo{background:color-mix(in srgb,var(--alma-primary) 16%,transparent);color:var(--alma-primary)}.modelBadge.pro{background:color-mix(in srgb,var(--alma-muted-foreground) 18%,transparent);color:var(--alma-foreground)}
 .infoPage{display:grid;gap:0}.infoSection{padding:12px 0;border-bottom:1px solid var(--alma-border)}.infoSection h2{font-size:.9rem;margin:0 0 8px}.infoRow{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:4px 0}.infoRow>span:first-child{color:var(--alma-muted-foreground);flex:none}.infoRow>span:last-child{text-align:right;overflow-wrap:anywhere}.infoModels{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}.infoModels span{font-size:.78rem;background:var(--alma-muted);border-radius:999px;padding:3px 8px}.infoFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}.infoFooter small{color:var(--alma-muted-foreground);line-height:1.4}
-.accountIdentity{min-width:0}.credentialMeta{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:.72rem;color:var(--alma-muted-foreground);flex-wrap:wrap}.credentialMeta.expired,.credentialMeta.warn{color:var(--alma-destructive)}.expiryBar{display:inline-block;width:38px;height:4px;border-radius:999px;background:var(--alma-muted);overflow:hidden;vertical-align:middle}.expiryBar i{display:block;height:100%;background:var(--alma-primary)}.aliasAccount,.removeAccount{padding:1px 6px;font-size:.7rem;color:var(--alma-muted-foreground);border-radius:999px}.removeAccount:hover{color:var(--alma-destructive);background:var(--alma-muted)}.accountHealth{font-size:.72rem;margin-top:1px;color:var(--alma-muted-foreground)}.accountHealth.warn{color:var(--alma-destructive)}.accountHealth.ok{color:var(--alma-primary)}.refreshLogin{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;color:var(--alma-muted-foreground)}
+.accountIdentity{min-width:0}.credentialMeta{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:.72rem;color:var(--alma-muted-foreground);flex-wrap:wrap}.credentialMeta.expired,.credentialMeta.warn{color:var(--alma-destructive)}.expiryBar{display:inline-block;width:38px;height:4px;border-radius:999px;background:var(--alma-muted);overflow:hidden;vertical-align:middle}.expiryBar i{display:block;height:100%;background:var(--alma-primary)}.aliasAccount,.removeAccount{padding:1px 6px;font-size:.7rem;color:var(--alma-muted-foreground);border-radius:999px}.removeAccount:hover{color:var(--alma-destructive);background:var(--alma-muted)}.accountHealth{font-size:.72rem;margin-top:1px;color:var(--alma-muted-foreground)}.accountHealth.warn{color:var(--alma-destructive)}.accountHealth.ok{color:var(--alma-primary)}.refreshLogin{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;color:var(--alma-muted-foreground)}#autoWaitLabel[hidden]{display:none}
 </style>
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
 <p id="balance"></p><nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
 <p id="notice" role="status"></p>
-<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
+<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><label class="refreshLogin" id="autoWaitLabel"><input type="checkbox" id="autoWait" disabled> 自动等待冷却结束再重试（国内版）</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
 <div class="saveActions"><button id="save" disabled>保存选择</button><button id="discard">放弃修改</button></div></section>
 <script>
 let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
@@ -1063,6 +1092,7 @@ function load() {
   snapshot = undefined;
   byId('accounts').replaceChildren();
   byId('checkinControls').hidden = byId('attendanceHeading').hidden = region !== 'cn';
+  byId('autoWaitLabel').hidden = region !== 'cn';
   byId('checkinResults').replaceChildren();
   byId('balance').textContent = '读取中…';
   byId('notice').textContent = '';
@@ -1125,6 +1155,7 @@ byId('diagnosticPage').onclick = () => setPage('diagnostics');
 byId('discard').onclick = load;
 byId('autoCheckin').onchange = event => { event.target.disabled = true; send('autoCheckin', {enabled:event.target.checked}); };
 byId('autoRefresh').onchange = event => { event.target.disabled = true; send('autoRefreshLogin', {enabled:event.target.checked}); };
+byId('autoWait').onchange = event => { event.target.disabled = true; send('autoWait', {enabled:event.target.checked}); };
 byId('checkinStatus').onclick = () => send('checkinStatus');
 byId('checkinClaim').onclick = () => send('checkinClaim');
 byId('save').onclick = () => {
@@ -1200,6 +1231,7 @@ function renderDiagnostics(data) {
     ['自动签到', data.autoCheckin ? '运行中' : (data.autoPaused ? '已手动暂停' : '关闭')],
     ['签到任务', data.checkinRunning ? '正在执行' : '空闲'],
     ['模型限流暂停', data.pauses?.length ? data.pauses.join('、') : '无'],
+    ['自动等待冷却', data.autoWait ? '开启' : '关闭'],
     ['诊断时间', timeText(data.at)],
   ]));
   page.append(pageFooter('仅显示状态与本机接口，不显示账号 ID、令牌或登录文件。'));
@@ -1270,6 +1302,7 @@ alma.onMessage(message => {
   if (Array.isArray(message.checkin)) byId('checkinResults').replaceChildren(...message.checkin.map(line => { const item = document.createElement('li'); item.textContent = line; return item; }));
   if (typeof message.autoCheckin === 'boolean') { byId('autoCheckin').checked = message.autoCheckin; byId('autoCheckin').disabled = false; }
   if (typeof message.autoRefresh === 'boolean') { byId('autoRefresh').checked = message.autoRefresh; byId('autoRefresh').disabled = false; }
+  if (typeof message.autoWait === 'boolean') { byId('autoWait').checked = message.autoWait; byId('autoWait').disabled = false; }
   if (!message.rows) return;
   snapshot = message.snapshot;
   byId('floor').value = String(message.floor ?? 0);
@@ -1345,7 +1378,7 @@ load();
     const rawAliases = await storage.local.get('aliases.' + region, {})
     const aliases: Record<string, unknown> = rawAliases && typeof rawAliases === 'object' && !Array.isArray(rawAliases) ? rawAliases : {}
     const displayName = (account: RegionAccount, index: number) => { const original = account.name.trim(); const fallback = original || `账号 ${index + 1}`; const alias = typeof aliases[account.id] === 'string' ? String(aliases[account.id]).trim() : ''; return alias ? (original ? alias + ' · ' + original : alias) : fallback }
-    panel?.postMessage({ region, snapshot, notice, login: { status: loginPanels[region]?.status ?? '', canCopy: !!loginPanels[region]?.url, pending: !!loginPanels[region]?.url || loginPanels[region]?.status === '正在获取登录地址…', saving: loginPanels[region]?.status === '正在保存账号…' }, floor: poolFloor[region], autoCheckin: region === 'cn' && await storage.local.get('attendance.auto.cn', false) === true, autoRefresh: await storage.local.get('refresh.auto.' + region, true) === true,
+    panel?.postMessage({ region, snapshot, notice, login: { status: loginPanels[region]?.status ?? '', canCopy: !!loginPanels[region]?.url, pending: !!loginPanels[region]?.url || loginPanels[region]?.status === '正在获取登录地址…', saving: loginPanels[region]?.status === '正在保存账号…' }, floor: poolFloor[region], autoCheckin: region === 'cn' && await storage.local.get('attendance.auto.cn', false) === true, autoRefresh: await storage.local.get('refresh.auto.' + region, true) === true, autoWait: region === 'cn' && await storage.local.get('pool.autoWait.cn', false) === true,
       balance: record.balanceError ? '余额读取失败' : record.balance === undefined ? '余额暂无' : `${pools[region].length ? '账号池总余额' : '余额'} ${formatCredits(record.balance)}`,
       rows: accounts.map((account, index) => ({ name: displayName(account, index),
         checked: pools[region].includes(account.id),
@@ -1531,6 +1564,7 @@ load();
           endpoint: stack?.baseUrl() ?? '',
           loginBusy: !!loginPanels[region]?.url,
           pauses: Object.entries(modelPauses[region]).filter(([, pause]) => pause.until > Date.now()).map(([modelId, pause]) => modelId + ' 至 ' + clock(pause.until)),
+          autoWait: region === 'cn' && await storage.local.get('pool.autoWait.cn', false) === true,
         } })
       }
       if (region === 'cn' && message.action === 'autoCheckin' && typeof message.enabled === 'boolean') {
@@ -1590,6 +1624,11 @@ load();
         if (saved === account.id) await storage.local.delete(accountKey(region)).catch(() => undefined)
         await refreshBalance(region).catch(() => undefined)
         await sendAccounts(region, `已从插件移除「${label}」，WorkBuddy 桌面端登录未改动。`)
+        return
+      }
+      if (region === 'cn' && message.action === 'autoWait' && typeof message.enabled === 'boolean') {
+        await storage.local.set('pool.autoWait.cn', message.enabled)
+        await sendAccounts(region, message.enabled ? '已开启自动等待冷却' : '已关闭自动等待冷却')
         return
       }
       if (message.action === 'autoRefreshLogin' && typeof message.enabled === 'boolean') {
