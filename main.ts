@@ -94,9 +94,23 @@ export async function activate(context: any) {
   /** Accounts chosen per region for the pool, in the order they are used. Empty means no pool. */
   const pools: Record<Region, string[]> = { cn: [], global: [] }
   /** What is known about one account: its balance, and whether WorkBuddy refused it for lack of credits. */
-  interface AccountHealth { balance?: number, balanceAt?: number, exhausted: boolean }
+  interface AccountHealth { balance?: number, balanceAt?: number, exhausted: boolean; lastFailure?: { kind: string; at: number; retryAt?: number }; lastTest?: { ok: boolean; at: number; modelId: string } }
+  interface ModelPauseState { until: number; hits: Record<string, number> }
   const health: Record<Region, Record<string, AccountHealth>> = { cn: {}, global: {} }
   const healthOf = (region: Region, accountId: string): AccountHealth => (health[region][accountId] ??= { exhausted: false })
+  const modelPauses: Record<Region, Record<string, ModelPauseState>> = { cn: {}, global: {} }
+  const pauseUntil = (region: Region, modelId: string | undefined): number => {
+    if (region !== 'cn' || !modelId) return 0
+    const pause = modelPauses[region][modelId]
+    if (!pause) return 0
+    if (pause.until <= Date.now()) { delete modelPauses[region][modelId]; return 0 }
+    return pause.until
+  }
+  const coolingDown = (region: Region, accountId: string): boolean => {
+    const retryAt = healthOf(region, accountId).lastFailure?.retryAt
+    return typeof retryAt === 'number' && retryAt > Date.now()
+  }
+  const failureLabel = (kind: string): string => ({ hard_credit: '积分不足', soft_rate: '限流', server: '上游或网络错误', gateway_auth: '网关认证拒绝', credential: '登录失效', model_not_found: '模型不可用', client: '请求无效', channel_reject: '渠道校验拒绝', model_busy: '模型繁忙', model_queue: '排队中' }[kind] ?? '请求失败')
   /** Display names of the accounts last found on this machine. */
   const accountNames: Record<Region, Record<string, string>> = { cn: {}, global: {} }
   const poolKey = (region: Region): string => `pool.${region}`
@@ -105,7 +119,7 @@ export async function activate(context: any) {
   /** The first pool account not yet tried in this request and not known to be out of credits. */
   const poolFloor: Record<Region, number> = { cn: 0, global: 0 }
   const pickPoolAccount = (region: Region, tried: readonly string[]): string | undefined =>
-    pools[region].find((accountId) => !tried.includes(accountId) && !healthOf(region, accountId).exhausted && (poolFloor[region] === 0 || (healthOf(region, accountId).balance ?? 0) >= poolFloor[region]))
+    pools[region].find((accountId) => !tried.includes(accountId) && !healthOf(region, accountId).exhausted && !coolingDown(region, accountId) && (poolFloor[region] === 0 || (healthOf(region, accountId).balance ?? 0) >= poolFloor[region]))
 
   /** Whether a region has something to serve with: a pool, or a login the store can resolve. */
   const regionHasCredential = async (region: Region): Promise<boolean> => {
@@ -189,7 +203,9 @@ export async function activate(context: any) {
           // Account pool. The engine asks before each request which account should serve,
           // asks again after a failed attempt for the next one, and asks at the end why
           // nothing was left. Only a lack of credits takes an account out of the pool.
-          prepareAccount: async () => {
+          prepareAccount: async (_signal: AbortSignal | undefined, modelId?: string) => {
+            const pausedUntil = pauseUntil(region, modelId)
+            if (pausedUntil) return pausedUntil
             const target = stacks[region]
             if (target === undefined || pools[region].length === 0) return
             // Every pool account is out of credits: still start on one of them, so the
@@ -198,7 +214,8 @@ export async function activate(context: any) {
             if (!candidate && poolFloor[region] > 0) return Date.now() + 60_000
             target.setRotatedAccount(candidate ?? pools[region][0])
           },
-          failoverAccount: async (tried) => {
+          failoverAccount: async (tried, modelId?: string) => {
+            if (pauseUntil(region, modelId)) return undefined
             const target = stacks[region]
             if (target === undefined || pools[region].length === 0) return undefined
             const excluded = [...tried]
@@ -215,10 +232,24 @@ export async function activate(context: any) {
             return `账号池里的 ${pools[region].length} 个账号都没有可用积分了`
           },
           onAccountFailure: (accountId, failure) => {
-            if (failure.kind !== 'hard_credit') return
-            healthOf(region, accountId).exhausted = true
-            // Confirm from the balance: a top-up or a daily check-in brings the account back.
-            void refreshAccountBalance(region, accountId)
+            const state = healthOf(region, accountId)
+            const now = Date.now()
+            const retryAt = Number.isFinite(failure.retryAtMs) ? failure.retryAtMs : undefined
+            state.lastFailure = { kind: failure.kind, at: now, ...(retryAt === undefined ? {} : { retryAt }) }
+            if (failure.kind === 'hard_credit') {
+              state.exhausted = true
+              void refreshAccountBalance(region, accountId)
+            }
+            if (region === 'cn' && typeof failure.modelId === 'string' && retryAt !== undefined) {
+              const current = modelPauses.cn[failure.modelId] ?? { until: 0, hits: {} }
+              const cutoff = now - 30 * 60_000
+              for (const [id, at] of Object.entries(current.hits)) if (at < cutoff) delete current.hits[id]
+              current.hits[accountId] = now
+              const minutes = [5, 10, 20, 40, 60][Math.min(Object.keys(current.hits).length - 1, 4)]
+              current.until = Math.max(current.until, now + minutes * 60_000, retryAt)
+              modelPauses.cn[failure.modelId] = current
+              logger.warn(`[workbuddy:cn] model paused after a rate limit until ${new Date(current.until).toLocaleTimeString('zh-CN', { hour12: false })}`)
+            }
           },
         })
         await stack.start()
@@ -383,6 +414,16 @@ export async function activate(context: any) {
     // Lists cached before the multiplier was stored on its own still carry it in the description.
     const described = /^积分倍率 ×([\d.]+)/.exec(model.description ?? '')
     return described === null ? undefined : Number(described[1])
+  }
+
+  const accountState = (region: Region, accountId: string): { text: string; level: string } => {
+    const state = healthOf(region, accountId)
+    if (state.exhausted) return { text: '积分不足', level: 'warn' }
+    const failure = state.lastFailure
+    if (failure && typeof failure.retryAt === 'number' && failure.retryAt > Date.now()) return { text: `${failureLabel(failure.kind)}，冷却至 ${clock(failure.retryAt)}`, level: 'warn' }
+    if (failure && Date.now() - failure.at < 30 * 60_000) return { text: failureLabel(failure.kind), level: 'warn' }
+    if (state.lastTest) return { text: (state.lastTest.ok ? '测试通过' : '测试失败') + ' · ' + clock(state.lastTest.at), level: state.lastTest.ok ? 'ok' : 'warn' }
+    return { text: '', level: '' }
   }
 
   const formatCredits = (value: number): string =>
@@ -1007,12 +1048,12 @@ body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-
 .featureTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:4px;background:var(--alma-muted);border-radius:999px;margin-bottom:20px}.featureTabs button{padding:6px 2px;min-width:0}.featureTabs button[aria-pressed=true]{background:var(--alma-background);font-weight:600}
 .modelName{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.modelBadge{font-size:.68rem;line-height:1.4;padding:1px 5px;border-radius:999px;white-space:nowrap;font-weight:600}.modelBadge.promo{background:color-mix(in srgb,var(--alma-primary) 16%,transparent);color:var(--alma-primary)}.modelBadge.pro{background:color-mix(in srgb,var(--alma-muted-foreground) 18%,transparent);color:var(--alma-foreground)}
 .infoPage{display:grid;gap:0}.infoSection{padding:12px 0;border-bottom:1px solid var(--alma-border)}.infoSection h2{font-size:.9rem;margin:0 0 8px}.infoRow{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:4px 0}.infoRow>span:first-child{color:var(--alma-muted-foreground);flex:none}.infoRow>span:last-child{text-align:right;overflow-wrap:anywhere}.infoModels{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}.infoModels span{font-size:.78rem;background:var(--alma-muted);border-radius:999px;padding:3px 8px}.infoFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}.infoFooter small{color:var(--alma-muted-foreground);line-height:1.4}
-.accountIdentity{min-width:0}.credentialMeta{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:.72rem;color:var(--alma-muted-foreground);flex-wrap:wrap}.credentialMeta.expired,.credentialMeta.warn{color:var(--alma-destructive)}.expiryBar{display:inline-block;width:38px;height:4px;border-radius:999px;background:var(--alma-muted);overflow:hidden;vertical-align:middle}.expiryBar i{display:block;height:100%;background:var(--alma-primary)}.aliasAccount,.removeAccount{padding:1px 6px;font-size:.7rem;color:var(--alma-muted-foreground);border-radius:999px}.removeAccount:hover{color:var(--alma-destructive);background:var(--alma-muted)}.refreshLogin{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;color:var(--alma-muted-foreground)}
+.accountIdentity{min-width:0}.credentialMeta{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:.72rem;color:var(--alma-muted-foreground);flex-wrap:wrap}.credentialMeta.expired,.credentialMeta.warn{color:var(--alma-destructive)}.expiryBar{display:inline-block;width:38px;height:4px;border-radius:999px;background:var(--alma-muted);overflow:hidden;vertical-align:middle}.expiryBar i{display:block;height:100%;background:var(--alma-primary)}.aliasAccount,.removeAccount{padding:1px 6px;font-size:.7rem;color:var(--alma-muted-foreground);border-radius:999px}.removeAccount:hover{color:var(--alma-destructive);background:var(--alma-muted)}.accountHealth{font-size:.72rem;margin-top:1px;color:var(--alma-muted-foreground)}.accountHealth.warn{color:var(--alma-destructive)}.accountHealth.ok{color:var(--alma-primary)}.refreshLogin{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;color:var(--alma-muted-foreground)}
 </style>
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
 <p id="balance"></p><nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
 <p id="notice" role="status"></p>
-<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
+<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
 <div class="saveActions"><button id="save" disabled>保存选择</button><button id="discard">放弃修改</button></div></section>
 <script>
 let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
@@ -1033,6 +1074,7 @@ function load() {
 for (const key of ['cn','global']) byId(key).onclick = () => { region = key; load(); };
 byId('refresh').onclick = () => send('refresh');
 byId('rescan').onclick = () => send('rescanAccounts');
+byId('testPool').onclick = () => send('testPoolAccounts');
 byId('signin').onclick = () => send('signin');
 byId('loginLink').onclick = () => send('loginLink');
 byId('copyLogin').onclick = () => send('copyLogin');
@@ -1157,6 +1199,7 @@ function renderDiagnostics(data) {
   page.append(infoSection('后台任务', [
     ['自动签到', data.autoCheckin ? '运行中' : (data.autoPaused ? '已手动暂停' : '关闭')],
     ['签到任务', data.checkinRunning ? '正在执行' : '空闲'],
+    ['模型限流暂停', data.pauses?.length ? data.pauses.join('、') : '无'],
     ['诊断时间', timeText(data.at)],
   ]));
   page.append(pageFooter('仅显示状态与本机接口，不显示账号 ID、令牌或登录文件。'));
@@ -1247,6 +1290,7 @@ alma.onMessage(message => {
     const aliasButton = document.createElement('button'); aliasButton.className = 'aliasAccount'; aliasButton.textContent = '别名'; aliasButton.setAttribute('aria-label', row.name + '：设置账号别名'); aliasButton.onclick = () => send('aliasAccount', { snapshot, index });
     const remove = document.createElement('button'); remove.className = 'removeAccount'; remove.textContent = '移除'; remove.setAttribute('aria-label', row.name + '：从插件移除账号'); remove.onclick = () => send('removeAccount', { snapshot, index });
     meta.append(aliasButton, remove);
+    if (row.stateText) { const healthLine = document.createElement('div'); healthLine.className = 'accountHealth ' + (row.stateLevel || ''); healthLine.textContent = row.stateText; identity.append(healthLine); }
     identity.append(meta); group.append(identity);
     const order = document.createElement('div'); order.className = 'accountOrder';
     order.hidden = !row.checked;
@@ -1306,10 +1350,11 @@ load();
       rows: accounts.map((account, index) => ({ name: displayName(account, index),
         checked: pools[region].includes(account.id),
         fixed: account.id === selected, attendance: savedAttendance.includes(account.id),
-        current: account.id === current, expiresAtMs: account.expiresAtMs ?? null, issuedAtMs: account.issuedAtMs ?? null, enterprise: account.enterprise === true })),
+        current: account.id === current, expiresAtMs: account.expiresAtMs ?? null, issuedAtMs: account.issuedAtMs ?? null, enterprise: account.enterprise === true, stateText: accountState(region, account.id).text, stateLevel: accountState(region, account.id).level })),
     })
   }
   let checkingIn = false
+  let testingAccounts = false
   let disposed = false
   let autoPaused = false
   const autoEnabled = async () => !disposed && !autoPaused && await storage.local.get('attendance.auto.cn', false) === true
@@ -1485,6 +1530,7 @@ load();
           checkinRunning: checkingIn,
           endpoint: stack?.baseUrl() ?? '',
           loginBusy: !!loginPanels[region]?.url,
+          pauses: Object.entries(modelPauses[region]).filter(([, pause]) => pause.until > Date.now()).map(([modelId, pause]) => modelId + ' 至 ' + clock(pause.until)),
         } })
       }
       if (region === 'cn' && message.action === 'autoCheckin' && typeof message.enabled === 'boolean') {
@@ -1550,6 +1596,46 @@ load();
         await storage.local.set('refresh.auto.' + region, message.enabled)
         await sendAccounts(region, message.enabled ? '已开启自动续期' : '已关闭自动续期')
         if (message.enabled) void runExpiryRefresh(region).catch(() => undefined)
+        return
+      }
+      if (message.action === 'testPoolAccounts') {
+        const stack = stacks[region]
+        if (!stack) { panel?.postMessage({ region, notice: '连接引擎未启动' }); return }
+        if (testingAccounts) { panel?.postMessage({ region, notice: '账号测试正在进行中。' }); return }
+        const accountIds = pools[region].slice()
+        if (!accountIds.length) { panel?.postMessage({ region, notice: '请先勾选并保存入池账号，再测试。' }); return }
+        const accounts = (await visibleAccounts(region)).filter(account => accountIds.includes(account.id))
+        const models = await listModels(region).catch(() => [])
+        const model = models.find(entry => entry.creditMultiplier === 0) ?? models[0]
+        if (!accounts.length || !model) { panel?.postMessage({ region, notice: '没有可测试的账号或模型。' }); return }
+        const price = model.creditMultiplier === 0 ? '免费模型' : (model.creditMultiplier === undefined ? '倍率未知，可能扣积分' : '×' + model.creditMultiplier + '，可能扣积分')
+        const confirmed = await ui.showConfirmDialog(`对入池的 ${accounts.length} 个账号逐一发送最小测试请求（${model.name}，${price}）？测试会真实发送请求。`, { title: '确认测试账号' })
+        if (confirmed !== true) return
+        testingAccounts = true
+        const previous = stack.rotatedAccount()
+        let passed = 0
+        try {
+          for (const [index, account] of accounts.entries()) {
+            if (disposed) break
+            panel?.postMessage({ region, notice: `正在测试账号 ${index + 1}/${accounts.length}…` })
+            const state = healthOf(region, account.id)
+            let ok = false
+            try {
+              const credential = await stack.poolCredential(account.id)
+              if (credential) {
+                stack.setRotatedAccount(account.id)
+                const response = await stack.fetch(stack.baseUrl() + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: model.id, messages: [{ role: 'user', content: 'OK?' }], max_tokens: 16, stream: false }), signal: AbortSignal.timeout(20000) }).catch(() => null)
+                if (response?.ok) { const payload = await response.json().catch(() => null); ok = Array.isArray(payload?.choices) && payload.choices.length > 0 }
+              }
+            } catch { ok = false }
+            state.lastTest = { ok, at: Date.now(), modelId: model.id }
+            if (ok) { passed += 1; state.exhausted = false; state.lastFailure = undefined } else if (!state.lastFailure) state.lastFailure = { kind: 'server', at: Date.now() }
+          }
+        } finally {
+          stack.setRotatedAccount(previous)
+          testingAccounts = false
+        }
+        await sendAccounts(region, `账号测试完成：${passed}/${accounts.length} 个通过。`)
         return
       }
       if (message.action === 'rescanAccounts') {
