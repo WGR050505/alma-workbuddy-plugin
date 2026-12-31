@@ -23,7 +23,10 @@
     "network:localhost",
     "network:domain:copilot.tencent.com",
     "network:domain:workbuddy.ai",
-    "network:domain:codebuddy.cn"
+    "network:domain:codebuddy.cn",
+    "process:spawn",
+    "filesystem:read",
+    "filesystem:write"
   ],
   "activationEvents": [
     "onStartup"
@@ -44,6 +47,11 @@
         "id": "search",
         "name": "WorkBuddy 联网搜索",
         "description": "用 WorkBuddy 登录态联网搜索网页，返回摘要和来源链接"
+      },
+      {
+        "id": "codebuddy_ask",
+        "name": "CodeBuddy CLI",
+        "description": "调用本机 CodeBuddy CLI 执行代码任务"
       }
     ],
     "providers": [
@@ -86,6 +94,10 @@
       {
         "id": "exportAccounts",
         "title": "WorkBuddy: 导出账号"
+      },
+      {
+        "id": "codebuddy",
+        "title": "WorkBuddy: CodeBuddy CLI"
       }
     ],
     "configuration": {

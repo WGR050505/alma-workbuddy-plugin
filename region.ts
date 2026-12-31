@@ -517,6 +517,17 @@ export class RegionStack {
     if (this.client?.baseIdentity && typeof this.client.baseIdentity === 'object') this.client.baseIdentity.usageIdentity = enabled === true
   }
 
+  /** Credentials available to the optional local CodeBuddy CLI bridge. */
+  async cliCredentials(): Promise<Array<{ token: string; expiresAtMs: number }>> {
+    const list: any[] = await this.store.accounts().catch(() => [])
+    const out: Array<{ token: string; expiresAtMs: number }> = []
+    for (const account of Array.isArray(list) ? list : []) {
+      const credential = await this.store.credentialFor(account.id).catch(() => undefined)
+      if (credential?.accessToken) out.push({ token: String(credential.accessToken), expiresAtMs: Number(credential.expiresAtMs) || 0 })
+    }
+    return out.sort((left, right) => right.expiresAtMs - left.expiresAtMs)
+  }
+
   /** Resolve the credential that would serve the next request. */
   async resolveCredential(): Promise<any> {
     return await this.store.resolve()

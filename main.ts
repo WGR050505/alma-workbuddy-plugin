@@ -22,6 +22,7 @@ import { loadEngine, locateEngine } from './engine'
 import { REGION_LABEL, RegionStack, type ProviderModel, type Region, type RegionAccount } from './region'
 import { registerMediaTools } from './media-tools'
 import { registerSearchTool } from './search-tool'
+import { normalizeCliSettings, registerCliBridge, type CliBridgeSettings } from './cli-bridge'
 import { oauthCancel, oauthPoll, oauthStart } from './oauth'
 import {
   credentialOfTransferRecord,
@@ -71,6 +72,7 @@ export async function activate(context: any) {
     searchMaxContentChars: Number.isFinite(raw?.searchMaxContentChars) ? Math.max(0, Math.min(200000, Math.trunc(Number(raw.searchMaxContentChars)))) : 30000,
   })
   let advancedSettings: AdvancedSettings = normalizeAdvanced(await storage.local.get('advanced.settings', {}).catch(() => ({})))
+  let cliSettings: CliBridgeSettings = normalizeCliSettings(await storage.local.get('cli.settings', {}).catch(() => ({})))
 
   // ---- Credits ----------------------------------------------------------------
 
@@ -1108,6 +1110,12 @@ export async function activate(context: any) {
   } catch (error) {
     logger.warn(`[workbuddy] could not register the search tool: ${messageOf(error)}`)
   }
+  let cliToolDisposables: Array<{ dispose(): void }> = []
+  try {
+    cliToolDisposables = registerCliBridge({ context, stacks, settings: cliSettings, logger })
+  } catch (error) {
+    logger.warn(`[workbuddy] could not register the CodeBuddy CLI bridge: ${messageOf(error)}`)
+  }
 
   // ---- Media tools (image and video generation) -------------------------------
 
@@ -1277,7 +1285,7 @@ function renderCapability(data) {
   page.append(pageFooter('生图和生视频每次调用会真实扣除积分。'));
   byId('info').replaceChildren(page);
 }
-function renderAdvanced(data) {
+function renderAdvanced(data, cli) {
   const page = document.createElement('div'); page.className = 'infoPage advancedPage';
   const section = document.createElement('div'); section.className = 'infoSection';
   const heading = document.createElement('h2'); heading.textContent = '高级行为'; section.append(heading);
@@ -1315,6 +1323,38 @@ function renderAdvanced(data) {
     ['imageRequestBudgetMiB', 'Alma 没有宿主图片 offload 预算入口'],
   ]);
   page.append(unavailable);
+  const cliSection = document.createElement('div'); cliSection.className = 'infoSection';
+  const cliHeading = document.createElement('h2'); cliHeading.textContent = 'CodeBuddy CLI 路线'; cliSection.append(cliHeading);
+  if (cli) {
+    cliSection.append(toggleRow('advCliEnabled', '启用 CodeBuddy CLI 路线（需已安装 CLI）', cli.enabled));
+    cliSection.append(inputRow('CLI 入口路径（包内 bin/codebuddy）', 'advCliBinary', 'text', cli.binary));
+    cliSection.append(inputRow('CLI 模型（留空用默认）', 'advCliModel', 'text', cli.model));
+    cliSection.append(inputRow('权限模式（dontAsk 只读）', 'advCliMode', 'text', cli.permissionMode));
+    cliSection.append(inputRow('推理档位（minimal/low/medium/high/xhigh/max）', 'advCliEffort', 'text', cli.effort));
+    cliSection.append(inputRow('最大轮数', 'advCliMaxTurns', 'number', cli.maxTurns));
+    cliSection.append(inputRow('超时秒数', 'advCliTimeout', 'number', cli.timeoutSecs));
+    cliSection.append(inputRow('区域顺序（cn,global）', 'advCliRegionOrder', 'text', cli.regionOrder));
+    cliSection.append(inputRow('默认工作目录', 'advCliWorkingDir', 'text', cli.workingDir));
+    cliSection.append(inputRow('额外允许目录（逗号分隔）', 'advCliAllowedDirs', 'text', cli.allowedDirs));
+    cliSection.append(inputRow('追加系统提示', 'advCliSystemPrompt', 'text', cli.appendSystemPrompt));
+    cliSection.append(toggleRow('advCliUnattended', '无工作目录时允许使用临时目录', cli.allowUnattended));
+    cliSection.append(inputRow('结果最大字符数', 'advCliMaxReply', 'number', cli.maxReplyChars));
+    cliSection.append(inputRow('每会话每小时上限（0 不限）', 'advCliSessionLimit', 'number', cli.maxTurnsPerSessionHour));
+    cliSection.append(inputRow('全部每小时上限（0 不限）', 'advCliGlobalLimit', 'number', cli.maxTurnsPerHour));
+    const saveCli = document.createElement('button'); saveCli.textContent = '保存 CodeBuddy CLI 配置'; saveCli.onclick = () => send('saveCli', { request: pageRequest, settings: {
+      enabled: byId('advCliEnabled').checked, binary: byId('advCliBinary').value.trim(), model: byId('advCliModel').value.trim(),
+      permissionMode: byId('advCliMode').value.trim(), effort: byId('advCliEffort').value.trim(),
+      maxTurns: Number(byId('advCliMaxTurns').value), timeoutSecs: Number(byId('advCliTimeout').value),
+      regionOrder: byId('advCliRegionOrder').value.trim(), workingDir: byId('advCliWorkingDir').value.trim(),
+      allowedDirs: byId('advCliAllowedDirs').value.trim(), appendSystemPrompt: byId('advCliSystemPrompt').value,
+      allowUnattended: byId('advCliUnattended').checked, maxReplyChars: Number(byId('advCliMaxReply').value),
+      maxTurnsPerSessionHour: Number(byId('advCliSessionLimit').value), maxTurnsPerHour: Number(byId('advCliGlobalLimit').value),
+    } });
+    cliSection.append(saveCli);
+    const cliNote = document.createElement('small'); cliNote.className = 'advancedNote'; cliNote.textContent = 'CLI 路线启用、权限和限流配置在保存后需要重载插件或重启 Alma 生效；默认只读 dontAsk，acceptEdits/bypassPermissions 等模式可能修改工作区文件。';
+    cliSection.append(cliNote);
+  }
+  page.append(cliSection);
   byId('info').replaceChildren(page);
 }
 function renderDiagnostics(data) {
@@ -1411,7 +1451,7 @@ alma.onMessage(message => {
   }
   if (message.request === pageRequest && activePage === 'capabilities' && message.capability) renderCapability(message.capability);
   if (message.request === pageRequest && activePage === 'diagnostics' && message.diagnostic) renderDiagnostics(message.diagnostic);
-  if (message.request === pageRequest && activePage === 'advanced' && message.advanced) renderAdvanced(message.advanced);
+  if (message.request === pageRequest && activePage === 'advanced' && message.advanced) renderAdvanced(message.advanced, message.cli);
   if (message.request === pageRequest && Array.isArray(message.info)) byId('info').replaceChildren(...message.info.map(line => { const item = document.createElement('p'); item.textContent = line; return item; }));
   if (Array.isArray(message.checkin)) byId('checkinResults').replaceChildren(...message.checkin.map(line => { const item = document.createElement('li'); item.textContent = line; return item; }));
   if (Array.isArray(message.growth)) byId('growthResults').replaceChildren(...message.growth.map(line => { const item = document.createElement('li'); item.textContent = line; return item; }));
@@ -1709,12 +1749,18 @@ load();
         })
         panel?.postMessage({ region, request:message.request, notice, models:ordered.map(model => ({ id:model.id, name:model.name.replace(/（(?:免费|×[^）]+)）$/, '').replace(model.promoLabel ? ' · ' + model.promoLabel : '', ''), badge:model.promoLabel ?? '', favorite:favorites.includes(model.id), price:model.creditMultiplier === 0 ? '免费' : model.creditMultiplier === undefined ? '倍率未知' : '×' + model.creditMultiplier, details:model.description, enabled:enabled ? enabled.includes(model.id) : null, effort:stack?.defaultEfforts.get(model.id) ?? '', levels:model.capabilities.reasoningLevels ?? [] })) })
       }
-      if (message.action === 'advanced') { panel?.postMessage({ region, request: message.request, advanced: advancedSettings }); return }
+      if (message.action === 'advanced') { panel?.postMessage({ region, request: message.request, advanced: advancedSettings, cli: cliSettings }); return }
       if (message.action === 'saveAdvanced') {
         advancedSettings = normalizeAdvanced(message.settings)
         await storage.local.set('advanced.settings', advancedSettings)
         for (const item of REGIONS) stacks[item]?.setUsageIdentity?.(advancedSettings.usageIdentity)
-        panel?.postMessage({ region, request: message.request, advanced: advancedSettings, notice: '已保存高级配置；keepPromptLast 和 sessionTitle 重载插件或重启 Alma 后生效。' })
+        panel?.postMessage({ region, request: message.request, advanced: advancedSettings, cli: cliSettings, notice: '已保存高级配置；keepPromptLast 和 sessionTitle 重载插件或重启 Alma 后生效。' })
+        return
+      }
+      if (message.action === 'saveCli') {
+        cliSettings = normalizeCliSettings(message.settings)
+        await storage.local.set('cli.settings', cliSettings)
+        panel?.postMessage({ region, request: message.request, advanced: advancedSettings, cli: cliSettings, notice: '已保存 CodeBuddy CLI 配置；重载插件或重启 Alma 后生效。' })
         return
       }
       if (message.action === 'capabilities') {
@@ -2034,6 +2080,7 @@ load();
       panel?.dispose()
       for (const disposable of mediaToolDisposables) disposable.dispose()
       for (const disposable of searchToolDisposables) disposable.dispose()
+      for (const disposable of cliToolDisposables) disposable.dispose()
       clearInterval(balanceTimer)
       turnSubscription.dispose()
       settingsSubscription?.dispose?.()
