@@ -49,6 +49,9 @@ export interface RegionAccount {
   source: 'desktop' | 'dsh'
   /** Who the login belongs to: the desktop app, the DSH plugin, an import, or unknown. */
   owner: 'plugin' | 'desktop' | 'import' | 'unknown'
+  expiresAtMs?: number
+  issuedAtMs?: number
+  enterprise?: boolean
 }
 
 /** One model as Alma describes a provider's models. */
@@ -428,7 +431,20 @@ export class RegionStack {
       name: typeof choice.accountName === 'string' ? choice.accountName : '',
       source: choice.source === 'dsh' ? 'dsh' : 'desktop',
       owner: ['plugin', 'desktop', 'import'].includes(choice.credentialOwner) ? choice.credentialOwner : 'unknown',
+      ...(Number.isFinite(choice.tokenExpiresAtMs) ? { expiresAtMs: choice.tokenExpiresAtMs } : {}),
+      ...(Number.isFinite(choice.credentialIssuedAtMs) ? { issuedAtMs: choice.credentialIssuedAtMs } : {}),
+      ...(choice.enterprise === true ? { enterprise: true } : {}),
     }))
+  }
+
+  /** Remove one account from this region's plugin view; desktop auth stays untouched. */
+  async removeAccount(accountId: string): Promise<boolean> {
+    return await this.store.removeAccount(accountId) === true
+  }
+
+  /** Clear dismissed accounts so a later scan lists local desktop logins again. */
+  async clearDismissals(): Promise<boolean> {
+    return typeof this.store.clearDismissals === 'function' ? await this.store.clearDismissals() === true : false
   }
 
   /** Choose which account serves this region. No id means: follow the desktop app's current login. */
