@@ -1063,6 +1063,7 @@ export async function activate(context: any) {
       stacks,
       pickPoolAccount: (region) => pickPoolAccount(region, []),
       hasCredential: regionHasCredential,
+      mediaEnabled: async (region) => await storage.local.get('media.enabled.' + region, true) !== false,
       logger,
     })
   } catch (error) {
@@ -1082,7 +1083,7 @@ body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
 <p id="balance"></p><nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
 <p id="notice" role="status"></p>
-<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><label class="refreshLogin" id="autoWaitLabel"><input type="checkbox" id="autoWait" disabled> 自动等待冷却结束再重试（国内版）</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
+<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><label class="refreshLogin" id="autoWaitLabel"><input type="checkbox" id="autoWait" disabled> 自动等待冷却结束再重试（国内版）</label><label class="refreshLogin" id="mediaEnabledLabel"><input type="checkbox" id="mediaEnabled" disabled> 允许 AI 生图与生视频（当前区域）</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
 <div class="saveActions"><button id="save" disabled>保存选择</button><button id="discard">放弃修改</button></div></section>
 <script>
 let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
@@ -1156,6 +1157,7 @@ byId('discard').onclick = load;
 byId('autoCheckin').onchange = event => { event.target.disabled = true; send('autoCheckin', {enabled:event.target.checked}); };
 byId('autoRefresh').onchange = event => { event.target.disabled = true; send('autoRefreshLogin', {enabled:event.target.checked}); };
 byId('autoWait').onchange = event => { event.target.disabled = true; send('autoWait', {enabled:event.target.checked}); };
+byId('mediaEnabled').onchange = event => { event.target.disabled = true; send('mediaEnabled', {enabled:event.target.checked}); };
 byId('checkinStatus').onclick = () => send('checkinStatus');
 byId('checkinClaim').onclick = () => send('checkinClaim');
 byId('save').onclick = () => {
@@ -1192,9 +1194,10 @@ function renderCapability(data) {
     ['账号池', data.poolCount ? data.poolCount + ' 个账号' : '未启用'],
   ]));
   const media = infoSection('媒体工具', [
-    ['生图 / 改图', data.imageModels.length ? data.imageModels.length + ' 个模型' : (data.mediaError || '当前区域没有可用模型')],
-    ['生视频', data.videoModels.length ? data.videoModels.length + ' 个模型' : (data.mediaError || '当前区域没有可用模型')],
-    ['AI 工具', data.stackReady ? 'workbuddy.draw_image · workbuddy.draw_video' : '引擎未启动'],
+    ['区域授权', data.mediaEnabled ? '已开启' : '已关闭，可在账号页开启'],
+    ['生图 / 改图', data.mediaEnabled ? (data.imageModels.length ? data.imageModels.length + ' 个模型' : (data.mediaError || '当前区域没有可用模型')) : '未授权'],
+    ['生视频', data.mediaEnabled ? (data.videoModels.length ? data.videoModels.length + ' 个模型' : (data.mediaError || '当前区域没有可用模型')) : '未授权'],
+    ['AI 工具', data.stackReady && data.mediaEnabled ? 'workbuddy.draw_image · workbuddy.draw_video' : (data.stackReady ? '已关闭' : '引擎未启动')],
   ]);
   if (data.imageModels.length) { const label = document.createElement('small'); label.textContent = '生图模型'; media.append(label, modelChips(data.imageModels)); }
   if (data.videoModels.length) { const label = document.createElement('small'); label.textContent = '视频模型'; media.append(label, modelChips(data.videoModels)); }
@@ -1303,6 +1306,7 @@ alma.onMessage(message => {
   if (typeof message.autoCheckin === 'boolean') { byId('autoCheckin').checked = message.autoCheckin; byId('autoCheckin').disabled = false; }
   if (typeof message.autoRefresh === 'boolean') { byId('autoRefresh').checked = message.autoRefresh; byId('autoRefresh').disabled = false; }
   if (typeof message.autoWait === 'boolean') { byId('autoWait').checked = message.autoWait; byId('autoWait').disabled = false; }
+  if (typeof message.mediaEnabled === 'boolean') { byId('mediaEnabled').checked = message.mediaEnabled; byId('mediaEnabled').disabled = false; }
   if (!message.rows) return;
   snapshot = message.snapshot;
   byId('floor').value = String(message.floor ?? 0);
@@ -1378,7 +1382,7 @@ load();
     const rawAliases = await storage.local.get('aliases.' + region, {})
     const aliases: Record<string, unknown> = rawAliases && typeof rawAliases === 'object' && !Array.isArray(rawAliases) ? rawAliases : {}
     const displayName = (account: RegionAccount, index: number) => { const original = account.name.trim(); const fallback = original || `账号 ${index + 1}`; const alias = typeof aliases[account.id] === 'string' ? String(aliases[account.id]).trim() : ''; return alias ? (original ? alias + ' · ' + original : alias) : fallback }
-    panel?.postMessage({ region, snapshot, notice, login: { status: loginPanels[region]?.status ?? '', canCopy: !!loginPanels[region]?.url, pending: !!loginPanels[region]?.url || loginPanels[region]?.status === '正在获取登录地址…', saving: loginPanels[region]?.status === '正在保存账号…' }, floor: poolFloor[region], autoCheckin: region === 'cn' && await storage.local.get('attendance.auto.cn', false) === true, autoRefresh: await storage.local.get('refresh.auto.' + region, true) === true, autoWait: region === 'cn' && await storage.local.get('pool.autoWait.cn', false) === true,
+    panel?.postMessage({ region, snapshot, notice, login: { status: loginPanels[region]?.status ?? '', canCopy: !!loginPanels[region]?.url, pending: !!loginPanels[region]?.url || loginPanels[region]?.status === '正在获取登录地址…', saving: loginPanels[region]?.status === '正在保存账号…' }, floor: poolFloor[region], autoCheckin: region === 'cn' && await storage.local.get('attendance.auto.cn', false) === true, autoRefresh: await storage.local.get('refresh.auto.' + region, true) === true, autoWait: region === 'cn' && await storage.local.get('pool.autoWait.cn', false) === true, mediaEnabled: await storage.local.get('media.enabled.' + region, true) !== false,
       balance: record.balanceError ? '余额读取失败' : record.balance === undefined ? '余额暂无' : `${pools[region].length ? '账号池总余额' : '余额'} ${formatCredits(record.balance)}`,
       rows: accounts.map((account, index) => ({ name: displayName(account, index),
         checked: pools[region].includes(account.id),
@@ -1516,17 +1520,19 @@ load();
       if (message.action === 'capabilities') {
         const stack = stacks[region]
         const connected = await regionHasCredential(region)
+        const mediaEnabled = await storage.local.get('media.enabled.' + region, true) !== false
         let modelCount = 0
         try { modelCount = (await listModels(region)).length } catch { /* the count is optional here */ }
         let media: any[] = []
         let mediaError = ''
-        if (connected && stack) {
+        if (connected && stack && mediaEnabled) {
           try { media = await stack.fetchMediaModels() } catch { mediaError = '媒体模型列表读取失败，可稍后重试' }
         }
         const mediaOf = (kind: string) => media.filter(model => Array.isArray(model?.tags) && model.tags.some((tag: unknown) => typeof tag === 'string' && tag.includes(kind))).map(model => ({ name: String(model.name ?? model.id), id: String(model.id) }))
         panel?.postMessage({ region, request: message.request, capability: {
           connected,
           stackReady: !!stack,
+          mediaEnabled,
           modelCount,
           checkin: region === 'cn',
           autoCheckin: region === 'cn' && await autoEnabled(),
@@ -1624,6 +1630,11 @@ load();
         if (saved === account.id) await storage.local.delete(accountKey(region)).catch(() => undefined)
         await refreshBalance(region).catch(() => undefined)
         await sendAccounts(region, `已从插件移除「${label}」，WorkBuddy 桌面端登录未改动。`)
+        return
+      }
+      if (message.action === 'mediaEnabled' && typeof message.enabled === 'boolean') {
+        await storage.local.set('media.enabled.' + region, message.enabled)
+        await sendAccounts(region, message.enabled ? '已允许当前区域的 AI 生图与生视频' : '已关闭当前区域的 AI 生图与生视频')
         return
       }
       if (region === 'cn' && message.action === 'autoWait' && typeof message.enabled === 'boolean') {
