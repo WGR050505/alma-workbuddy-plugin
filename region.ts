@@ -447,6 +447,21 @@ export class RegionStack {
     return typeof this.store.clearDismissals === 'function' ? await this.store.clearDismissals() === true : false
   }
 
+  /** Real-volume probe for one account and model. The engine owns the request shape. */
+  async probeAccount(accountId: string, modelId: string): Promise<{ ok: boolean; status: number; outcome: string }> {
+    const credential = await this.store.credentialFor(accountId)
+    if (!credential) return { ok: false, status: 0, outcome: 'unavailable' }
+    const result = await this.engine.probeModel({ client: this.client, credential, modelId, inputTokens: this.engine.DEFAULT_PROBE_INPUT_TOKENS, nowMs: Date.now(), signal: AbortSignal.timeout(120000) })
+    return { ok: result?.outcome === 'ok', status: Number(result?.status ?? 0), outcome: String(result?.outcome ?? 'unavailable') }
+  }
+
+  /** Real-volume probe for the currently selected account and model. */
+  async probeCurrent(modelId: string): Promise<{ ok: boolean; status: number; outcome: string }> {
+    const credential = await this.store.resolve()
+    const result = await this.engine.probeModel({ client: this.client, credential, modelId, inputTokens: this.engine.DEFAULT_PROBE_INPUT_TOKENS, nowMs: Date.now(), signal: AbortSignal.timeout(120000) })
+    return { ok: result?.outcome === 'ok', status: Number(result?.status ?? 0), outcome: String(result?.outcome ?? 'unavailable') }
+  }
+
   /** Refresh a plugin-owned credential when it is inside the early-renewal window. */
   async refreshIfExpiring(accountId: string): Promise<boolean> {
     const credential = await this.store.credentialFor(accountId)

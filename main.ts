@@ -1509,10 +1509,9 @@ load();
           notice = '已保存默认推理档位'
         }
         if (message.action === 'modelTest' && stack && target) {
-          if (await ui.showConfirmDialog(`用 ${target.name} 发送一条最小测试请求？可能扣除积分。`, {title:'确认模型测试'}) !== true) return
-          const response = await stack.fetch(stack.baseUrl() + '/chat/completions', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:target.id,messages:[{role:'system',content:'Reply briefly.'},{role:'user',content:'OK?'}],max_tokens:16,stream:false}),signal:AbortSignal.timeout(20000)}).catch(() => null)
-          const payload = response?.ok ? await response.json().catch(() => null) : null
-          notice = payload?.choices?.[0]?.message?.content ? '模型测试通过' : response ? '模型测试未通过（HTTP ' + response.status + '）' : '模型测试未完成：超时或连接异常'
+          if (await ui.showConfirmDialog(`用 ${target.name} 发送一次真实体积探测（约 25k token）？可能扣除积分。`, {title:'确认模型测试'}) !== true) return
+          const result = await stack.probeCurrent(target.id).catch(() => ({ ok: false, status: 0, outcome: 'unavailable' }))
+          notice = result.ok ? '模型真实探测通过' : result.status ? '模型真实探测未通过（HTTP ' + result.status + '）' : '模型真实探测未完成：超时或连接异常'
         }
         if (!enabled && !notice) notice = '无法读取启用列表，请使用 Alma 模型设置。'
         panel?.postMessage({ region, request:message.request, notice, models:models.map(model => ({ id:model.id, name:model.name.replace(/（(?:免费|×[^）]+)）$/, '').replace(model.promoLabel ? ' · ' + model.promoLabel : '', ''), badge:model.promoLabel ?? '', price:model.creditMultiplier === 0 ? '免费' : model.creditMultiplier === undefined ? '倍率未知' : '×' + model.creditMultiplier, details:model.description, enabled:enabled ? enabled.includes(model.id) : null, effort:stack?.defaultEfforts.get(model.id) ?? '', levels:model.capabilities.reasoningLevels ?? [] })) })
@@ -1659,7 +1658,7 @@ load();
         const model = models.find(entry => entry.creditMultiplier === 0) ?? models[0]
         if (!accounts.length || !model) { panel?.postMessage({ region, notice: '没有可测试的账号或模型。' }); return }
         const price = model.creditMultiplier === 0 ? '免费模型' : (model.creditMultiplier === undefined ? '倍率未知，可能扣积分' : '×' + model.creditMultiplier + '，可能扣积分')
-        const confirmed = await ui.showConfirmDialog(`对入池的 ${accounts.length} 个账号逐一发送最小测试请求（${model.name}，${price}）？测试会真实发送请求。`, { title: '确认测试账号' })
+        const confirmed = await ui.showConfirmDialog(`对入池的 ${accounts.length} 个账号逐一发送真实体积探测（约 25k token，${model.name}，${price}）？测试会真实发送请求。`, { title: '确认测试账号' })
         if (confirmed !== true) return
         testingAccounts = true
         const previous = stack.rotatedAccount()
@@ -1671,12 +1670,8 @@ load();
             const state = healthOf(region, account.id)
             let ok = false
             try {
-              const credential = await stack.poolCredential(account.id)
-              if (credential) {
-                stack.setRotatedAccount(account.id)
-                const response = await stack.fetch(stack.baseUrl() + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: model.id, messages: [{ role: 'user', content: 'OK?' }], max_tokens: 16, stream: false }), signal: AbortSignal.timeout(20000) }).catch(() => null)
-                if (response?.ok) { const payload = await response.json().catch(() => null); ok = Array.isArray(payload?.choices) && payload.choices.length > 0 }
-              }
+              const result = await stack.probeAccount(account.id, model.id)
+              ok = result.ok
             } catch { ok = false }
             state.lastTest = { ok, at: Date.now(), modelId: model.id }
             if (ok) { passed += 1; state.exhausted = false; state.lastFailure = undefined } else if (!state.lastFailure) state.lastFailure = { kind: 'server', at: Date.now() }
