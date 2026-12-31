@@ -520,6 +520,64 @@ export class RegionStack {
 
   // ---- Media (image and video generation) ------------------------------------
 
+  /** Growth-center snapshot for one account: heatmap, streak and Buddy travel. */
+  async growthStatus(accountId: string): Promise<any> {
+    if (this.region !== 'cn') return { error: '国际版不支持成长中心' }
+    const credential = await this.store.credentialFor(accountId)
+    if (!credential) return { error: '登录不可用，请重新登录' }
+    if (credential.enterpriseId) return { error: '企业账号不支持个人成长中心' }
+    const [today, streak, travel] = await Promise.all([
+      this.client.fetchGrowthToday(credential).catch(() => undefined),
+      this.client.fetchGrowthStreak(credential).catch(() => undefined),
+      this.client.fetchTravelStatus(credential).catch(() => undefined),
+    ])
+    return { today: today ?? null, streak: streak ?? null, travel: travel ?? null }
+  }
+
+  /** Redeem every streak tier the gateway marks available for one account. */
+  async growthRedeem(accountId: string): Promise<any[]> {
+    if (this.region !== 'cn') return []
+    const credential = await this.store.credentialFor(accountId)
+    if (!credential) return []
+    if (credential.enterpriseId) return []
+    const streak = await this.client.fetchGrowthStreak(credential)
+    const tiers: string[] = Array.isArray(streak?.availableTiers) ? streak.availableTiers : []
+    const results: any[] = []
+    for (const tier of tiers) {
+      const result = await this.client.redeemGrowthTier(credential, tier)
+      results.push({ tier, credit: result?.credit ?? 0, ...(result?.alreadyClaimed ? { alreadyClaimed: true } : {}) })
+    }
+    return results
+  }
+
+  /** Advance the Buddy travel state machine one safe step for one account. */
+  async growthTravelAdvance(accountId: string): Promise<any> {
+    if (this.region !== 'cn') return { action: 'skipped', reason: '国际版不支持猫猫旅行' }
+    const credential = await this.store.credentialFor(accountId)
+    if (!credential) return { action: 'skipped', reason: '登录不可用' }
+    if (credential.enterpriseId) return { action: 'skipped', reason: '企业账号不支持猫猫旅行' }
+    const status = await this.client.fetchTravelStatus(credential)
+    if (!status) return { action: 'skipped', reason: '旅行状态读取失败或尚未领养 Buddy' }
+    if (status.state === 'traveling') return { action: 'traveling', location: status.location?.name ?? '', arriveAtMs: status.arriveAtMs, serverNowMs: status.serverNowMs }
+    if (status.state === 'arrived') {
+      const claim = await this.client.claimTravel(credential, status.recordId).catch(() => undefined)
+      if (!claim) return { action: 'skipped', reason: '回程奖励领取未确认' }
+      return { action: 'claimed', credit: claim.rewardCredit ?? 0 }
+    }
+    if (status.state === 'idle') {
+      if (status.dailyLimitReached === true) return { action: 'skipped', reason: '今日旅行名额已用完' }
+      if (status.dailyLimitReached !== false) return { action: 'skipped', reason: '今日旅行名额未知' }
+      const locations: any[] = await this.client.fetchTravelConfig(credential).catch(() => [])
+      if (!Array.isArray(locations) || locations.length === 0) return { action: 'skipped', reason: '没有可用目的地' }
+      const ordered = [...locations].sort((left, right) => (left.sort ?? 1e9) - (right.sort ?? 1e9) || left.id - right.id)
+      const next = await this.client.departTravel(credential, ordered[0].id)
+      return { action: 'departed', location: next?.location?.name ?? ordered[0].name ?? '', arriveAtMs: next?.arriveAtMs, serverNowMs: next?.serverNowMs }
+    }
+    return { action: 'skipped', reason: status.state === '' ? '未领养 Buddy 或该账号不支持旅行' : '未知旅行状态：' + status.state }
+  }
+
+  // ---- Media (image and video generation) ------------------------------------
+
   /** The image and video models WorkBuddy offers for this region. A read-only, free request. */
   async fetchMediaModels(): Promise<any[]> {
     const credential = await this.store.resolve()
