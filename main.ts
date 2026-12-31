@@ -708,12 +708,13 @@ export async function activate(context: any) {
     return undefined
   }
 
-  const signInCommand = commands.register('signIn', async () => {
+  const signInCommand = commands.register('signIn', async (requestedRegion?: unknown) => {
     if (loadError !== undefined) {
       ui.showNotification(`连接引擎未加载，无法登录。${loadError}`, { type: 'error', duration: 8000 })
       return { cancelled: true }
     }
-    const region = await pickRegion('扫码登录：选择账号属于哪个区域')
+    const region = requestedRegion === 'cn' || requestedRegion === 'global'
+      ? requestedRegion : await pickRegion('扫码登录：选择账号属于哪个区域')
     if (region === undefined) return { cancelled: true }
     const stack = stacks[region]
     if (stack === undefined) {
@@ -955,8 +956,111 @@ export async function activate(context: any) {
     logger.warn(`[workbuddy] could not register the media tools: ${messageOf(error)}`)
   }
 
+  const panel = ui.createPanel?.({ id: 'accounts', title: 'WorkBuddy 账号', html: `
+<style>
+body{font:14px system-ui;color:var(--alma-foreground);background:var(--alma-background);margin:16px}button{margin:4px;padding:6px 10px}label{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--alma-border)}[aria-pressed=true]{font-weight:bold}p{color:var(--alma-muted-foreground)}
+</style>
+<nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
+<p id="balance"></p><div id="accounts"></div>
+<p id="notice" role="status"></p>
+<button id="save" disabled>保存选择</button><button id="follow" disabled>跟随桌面端</button><button id="signin">扫码登录</button><button id="refresh">刷新</button>
+<script>
+let region = 'cn', snapshot;
+const byId = id => document.getElementById(id);
+function send(action, extra = {}) { alma.postMessage({action, region, ...extra}); }
+function load() {
+  snapshot = undefined;
+  byId('accounts').replaceChildren();
+  byId('balance').textContent = '读取中…';
+  byId('notice').textContent = '';
+  byId('save').disabled = byId('follow').disabled = true;
+  for (const key of ['cn','global']) byId(key).setAttribute('aria-pressed', String(key === region));
+  send('load');
+}
+for (const key of ['cn','global']) byId(key).onclick = () => { region = key; load(); };
+byId('refresh').onclick = () => send('refresh');
+byId('signin').onclick = () => send('signin');
+byId('follow').onclick = () => send('save', {snapshot, follow:true});
+byId('save').onclick = () => {
+  const selected = [...byId('accounts').querySelectorAll('input:checked')].map(input => Number(input.value));
+  if (selected.length === 0) { byId('notice').textContent = '请选择账号，或点击「跟随桌面端」。'; return; }
+  send('save', {snapshot, selected});
+};
+alma.onMessage(message => {
+  if (message.region !== region) return;
+  byId('notice').textContent = message.notice || '';
+  if (!message.rows) return;
+  snapshot = message.snapshot;
+  byId('balance').textContent = message.balance;
+  byId('accounts').replaceChildren(...message.rows.map((row, index) => {
+    const label = document.createElement('label'), input = document.createElement('input');
+    input.type = 'checkbox'; input.checked = row.checked; input.value = String(index);
+    label.append(input, document.createTextNode(row.name + (row.current ? ' · 当前' : '')));
+    return label;
+  }));
+  byId('save').disabled = message.rows.length === 0;
+  byId('follow').disabled = false;
+});
+load();
+</script>` })
+  const snapshots = new Map<number, { region: Region, ids: string[] }>()
+  let snapshotNumber = 0
+  const sendAccounts = async (region: Region, notice = '') => {
+    const stack = stacks[region]
+    if (!stack) { panel?.postMessage({ region, notice: '连接引擎未启动' }); return }
+    const accounts = await visibleAccounts(region)
+    const selected = stack.selectedAccountId()
+    const current = stack.rotatedAccount() ?? selected
+    const snapshot = ++snapshotNumber
+    snapshots.set(snapshot, { region, ids: accounts.map(account => account.id) })
+    if (snapshots.size > 32) snapshots.delete(snapshot - 32)
+    const record = credits[region]
+    panel?.postMessage({ region, snapshot, notice,
+      balance: record.balanceError ? '余额读取失败' : record.balance === undefined ? '余额暂无' : `${pools[region].length ? '账号池总余额' : '余额'} ${formatCredits(record.balance)}`,
+      rows: accounts.map((account, index) => ({ name: account.name.trim() || `账号 ${index + 1}`,
+        checked: pools[region].length ? pools[region].includes(account.id) : account.id === selected,
+        current: account.id === current })),
+    })
+  }
+  const panelSubscription = panel?.onMessage(async (message: any) => {
+    const region = message?.region
+    if (region !== 'cn' && region !== 'global') return
+    try {
+      if (message.action === 'load') await sendAccounts(region)
+      if (message.action === 'refresh') { await refreshBalance(region); await sendAccounts(region) }
+      if (message.action === 'signin') await commands.execute(`${context.id}.signIn`, region)
+      if (message.action !== 'save') return
+      const previous = snapshots.get(message.snapshot)
+      const stack = stacks[region]
+      if (!stack || previous?.region !== region) return
+      const available = new Set((await visibleAccounts(region)).map(account => account.id))
+      const indexes: unknown[] = Array.isArray(message.selected) ? message.selected : []
+      const ids = message.follow === true ? [] : [...new Set(indexes.flatMap(index => typeof index === 'number' && Number.isInteger(index) && available.has(previous.ids[index]) ? [previous.ids[index]] : []))]
+      if (message.follow !== true && (ids.length === 0 || ids.length !== indexes.length)) { await sendAccounts(region, '账号列表已变化，请重新选择。'); return }
+      const nextPool = ids.length > 1 ? ids : []
+      const nextAccount = ids.length === 1 ? ids[0] : ''
+      await storage.local.set(accountKey(region), nextAccount)
+      await storage.local.set(poolKey(region), nextPool)
+      pools[region] = nextPool
+      stack.selectAccount(nextAccount)
+      stack.setRotatedAccount(undefined)
+      await refreshBalance(region)
+      await sendAccounts(region, '已保存')
+    } catch {
+      panel?.postMessage({ region, notice: '操作失败，请刷新后重试。' })
+    }
+  })
+  const panelCommand = commands.register('openAccounts', async () => {
+    if (panel) panel.show()
+    else await commands.execute(`${context.id}.switchAccount`)
+  })
+  statusItem.command = `${context.id}.openAccounts`
+
   return {
     dispose() {
+      panelSubscription?.dispose()
+      panelCommand.dispose()
+      panel?.dispose()
       for (const disposable of mediaToolDisposables) disposable.dispose()
       clearInterval(balanceTimer)
       turnSubscription.dispose()
