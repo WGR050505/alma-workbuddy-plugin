@@ -100,6 +100,20 @@ export async function activate(context: any) {
   interface ModelPauseState { until: number; hits: Record<string, number> }
   const health: Record<Region, Record<string, AccountHealth>> = { cn: {}, global: {} }
   const healthOf = (region: Region, accountId: string): AccountHealth => (health[region][accountId] ??= { exhausted: false })
+  const accountExpiries: Record<Region, Record<string, number>> = { cn: {}, global: {} }
+  const saveHealth = (region: Region): void => { void storage.local.set('pool.health.' + region, health[region]).catch(() => undefined) }
+  const rankedPool = (region: Region): string[] => {
+    const now = Date.now()
+    const info = (accountId: string) => {
+      const state = healthOf(region, accountId)
+      const fresh = typeof state.balance === 'number' && state.balanceAt !== undefined && now - state.balanceAt < 10 * 60_000 ? state.balance : -1
+      return { balance: fresh, expires: accountExpiries[region][accountId] ?? 0, order: pools[region].indexOf(accountId) }
+    }
+    return pools[region].slice().sort((left, right) => {
+      const a = info(left), b = info(right)
+      return b.balance - a.balance || b.expires - a.expires || a.order - b.order
+    })
+  }
   const modelPauses: Record<Region, Record<string, ModelPauseState>> = { cn: {}, global: {} }
   const pauseUntil = (region: Region, modelId: string | undefined): number => {
     if (region !== 'cn' || !modelId) return 0
@@ -143,7 +157,11 @@ export async function activate(context: any) {
   /** The first pool account not yet tried in this request and not known to be out of credits. */
   const poolFloor: Record<Region, number> = { cn: 0, global: 0 }
   const pickPoolAccount = (region: Region, tried: readonly string[]): string | undefined =>
-    pools[region].find((accountId) => !tried.includes(accountId) && !healthOf(region, accountId).exhausted && !coolingDown(region, accountId) && (poolFloor[region] === 0 || (healthOf(region, accountId).balance ?? 0) >= poolFloor[region]))
+    rankedPool(region).find((accountId) => {
+      const expiry = accountExpiries[region][accountId] ?? 0
+      if (expiry > 0 && expiry <= Date.now()) return false
+      return !tried.includes(accountId) && !healthOf(region, accountId).exhausted && !coolingDown(region, accountId) && (poolFloor[region] === 0 || (healthOf(region, accountId).balance ?? 0) >= poolFloor[region])
+    })
 
   /** Whether a region has something to serve with: a pool, or a login the store can resolve. */
   const regionHasCredential = async (region: Region): Promise<boolean> => {
@@ -184,12 +202,27 @@ export async function activate(context: any) {
     for (const [index, account] of accounts.entries()) {
       known.add(account.id)
       accountNames[region][account.id] = account.name.trim() === '' ? `账号 ${index + 1}` : account.name
+      accountExpiries[region][account.id] = account.expiresAtMs ?? 0
     }
 
     const floor = await storage.local.get('pool.floor.' + region, 0)
     poolFloor[region] = typeof floor === 'number' && Number.isFinite(floor) && floor >= 0 ? floor : 0
     const savedPool = await storage.local.get<string[] | undefined>(poolKey(region), []).catch(() => [])
     pools[region] = (Array.isArray(savedPool) ? savedPool : []).filter((accountId) => known.has(accountId))
+    const savedHealth = await storage.local.get('pool.health.' + region, {}).catch(() => undefined)
+    if (savedHealth && typeof savedHealth === 'object' && !Array.isArray(savedHealth)) {
+      for (const [accountId, raw] of Object.entries(savedHealth)) {
+        if (!known.has(accountId) || !raw || typeof raw !== 'object') continue
+        const entry = raw as any
+        health[region][accountId] = {
+          exhausted: entry.exhausted === true,
+          ...(Number.isFinite(entry.balance) ? { balance: entry.balance } : {}),
+          ...(Number.isFinite(entry.balanceAt) ? { balanceAt: entry.balanceAt } : {}),
+          ...(entry.lastFailure && typeof entry.lastFailure === 'object' && typeof entry.lastFailure.kind === 'string' ? { lastFailure: entry.lastFailure } : {}),
+          ...(entry.lastTest && typeof entry.lastTest === 'object' && typeof entry.lastTest.modelId === 'string' ? { lastTest: entry.lastTest } : {}),
+        }
+      }
+    }
     const saved = String(await storage.local.get(accountKey(region), '').catch(() => '') ?? '')
     if (saved !== '' && !known.has(saved)) {
       stack.selectAccount(undefined)
@@ -267,6 +300,7 @@ export async function activate(context: any) {
             const now = Date.now()
             const retryAt = Number.isFinite(failure.retryAtMs) ? failure.retryAtMs : undefined
             state.lastFailure = { kind: failure.kind, at: now, ...(retryAt === undefined ? {} : { retryAt }) }
+            saveHealth(region)
             if (failure.kind === 'hard_credit') {
               state.exhausted = true
               void refreshAccountBalance(region, accountId)
@@ -394,6 +428,7 @@ export async function activate(context: any) {
       state.balanceAt = Date.now()
       // Credits again (a top-up, a daily check-in): the account can serve again.
       state.exhausted = balance <= 0
+      saveHealth(region)
     } catch (error) {
       logger.warn(`[workbuddy:${region}] could not read the credits of one pool account: ${messageOf(error)}`)
     }
@@ -1395,6 +1430,7 @@ load();
     const poolOrder = pools[region];
     const rank = (id: string) => { const index = poolOrder.indexOf(id); return index === -1 ? Infinity : index };
     const accounts = (await visibleAccounts(region)).slice().sort((left, right) => rank(left.id) - rank(right.id))
+    for (const account of accounts) accountExpiries[region][account.id] = account.expiresAtMs ?? 0
     const selected = stack.selectedAccountId()
     const current = stack.rotatedAccount() ?? selected
     const snapshot = ++snapshotNumber
@@ -1811,6 +1847,7 @@ load();
             } catch { ok = false }
             state.lastTest = { ok, at: Date.now(), modelId: model.id }
             if (ok) { passed += 1; state.exhausted = false; state.lastFailure = undefined } else if (!state.lastFailure) state.lastFailure = { kind: 'server', at: Date.now() }
+            saveHealth(region)
           }
         } finally {
           stack.setRotatedAccount(previous)
