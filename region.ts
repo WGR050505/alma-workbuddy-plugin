@@ -269,6 +269,15 @@ const ALMA_REASONING_LEVELS: readonly string[] = ['low', 'medium', 'high', 'xhig
 /** How long a "has a usable login" answer is reused before the credentials are read again. */
 const CREDENTIAL_CHECK_TTL_MS = 30_000
 
+function growthReason(error: unknown): string {
+  const text = (error instanceof Error ? error.message : String(error ?? '')).replace(/\s+/g, ' ').trim()
+  if (/no active buddy/i.test(text)) return '该账号尚未领养 Buddy'
+  if (/read[- ]?only/i.test(text)) return '该账号凭据是只读的，不能执行旅行写入'
+  if (/expired|sign in again|session revoked|12153|\b401\b|登录已失效/i.test(text)) return '登录已失效，请重新登录该账号'
+  if (/daily|quota|limit|名额/i.test(text)) return '今日次数或名额已用完'
+  return text ? text.slice(0, 120) : '未知错误'
+}
+
 export class RegionStack {
   readonly region: Region
   private readonly engine: any
@@ -530,10 +539,37 @@ export class RegionStack {
 
   // ---- Media (image and video generation) ------------------------------------
 
+  /** Read benefit campaigns for one account. */
+  async growthBenefits(accountId: string): Promise<any> {
+    let credential
+    try { credential = await this.store.credentialForUse(accountId) } catch (error) { return { error: growthReason(error) } }
+    if (!credential) return { error: '登录不可用，请重新登录' }
+    if (credential.enterpriseId) return { error: '企业账号不支持个人福利活动' }
+    const benefits = await this.client.fetchBenefits(credential).catch(() => undefined)
+    return Array.isArray(benefits) ? { benefits } : { error: '福利状态读取失败' }
+  }
+
+  /** Read then claim each currently claimable benefit for one account. */
+  async claimAvailableBenefits(accountId: string): Promise<any> {
+    let credential
+    try { credential = await this.store.credentialForUse(accountId) } catch (error) { return { error: growthReason(error), claimed: [] } }
+    if (!credential) return { error: '登录不可用，请重新登录', claimed: [] }
+    if (credential.enterpriseId) return { error: '企业账号不支持个人福利活动', claimed: [] }
+    const before = await this.client.fetchBenefits(credential)
+    const claimable = before.filter((item: any) => item?.active === true && item?.claimed !== true)
+    const claimed: string[] = []
+    for (const item of claimable) {
+      await this.client.claimBenefit(credential, item.kind)
+      claimed.push(String(item.kind))
+    }
+    return { claimed }
+  }
+
   /** Growth-center snapshot for one account: heatmap, streak and Buddy travel. */
   async growthStatus(accountId: string): Promise<any> {
     if (this.region !== 'cn') return { error: '国际版不支持成长中心' }
-    const credential = await this.store.credentialFor(accountId)
+    let credential
+    try { credential = await this.store.credentialForUse(accountId) } catch (error) { return { error: growthReason(error) } }
     if (!credential) return { error: '登录不可用，请重新登录' }
     if (credential.enterpriseId) return { error: '企业账号不支持个人成长中心' }
     const [today, streak, travel] = await Promise.all([
@@ -547,8 +583,9 @@ export class RegionStack {
   /** Redeem every streak tier the gateway marks available for one account. */
   async growthRedeem(accountId: string): Promise<any[]> {
     if (this.region !== 'cn') return []
-    const credential = await this.store.credentialFor(accountId)
-    if (!credential) return []
+    let credential
+    try { credential = await this.store.credentialForUse(accountId) } catch (error) { throw new Error(growthReason(error)) }
+    if (!credential) throw new Error('登录不可用，请重新登录')
     if (credential.enterpriseId) return []
     const streak = await this.client.fetchGrowthStreak(credential)
     const tiers: string[] = Array.isArray(streak?.availableTiers) ? streak.availableTiers : []
@@ -563,25 +600,32 @@ export class RegionStack {
   /** Advance the Buddy travel state machine one safe step for one account. */
   async growthTravelAdvance(accountId: string): Promise<any> {
     if (this.region !== 'cn') return { action: 'skipped', reason: '国际版不支持猫猫旅行' }
-    const credential = await this.store.credentialFor(accountId)
-    if (!credential) return { action: 'skipped', reason: '登录不可用' }
+    let credential
+    try { credential = await this.store.credentialForUse(accountId) } catch (error) { return { action: 'skipped', reason: growthReason(error) } }
+    if (!credential) return { action: 'skipped', reason: '登录不可用，请重新登录' }
     if (credential.enterpriseId) return { action: 'skipped', reason: '企业账号不支持猫猫旅行' }
-    const status = await this.client.fetchTravelStatus(credential)
+    let status
+    try { status = await this.client.fetchTravelStatus(credential) } catch (error) { return { action: 'skipped', reason: '旅行状态读取失败：' + growthReason(error) } }
     if (!status) return { action: 'skipped', reason: '旅行状态读取失败或尚未领养 Buddy' }
     if (status.state === 'traveling') return { action: 'traveling', location: status.location?.name ?? '', arriveAtMs: status.arriveAtMs, serverNowMs: status.serverNowMs }
     if (status.state === 'arrived') {
-      const claim = await this.client.claimTravel(credential, status.recordId).catch(() => undefined)
-      if (!claim) return { action: 'skipped', reason: '回程奖励领取未确认' }
-      return { action: 'claimed', credit: claim.rewardCredit ?? 0 }
+      try {
+        const claim = await this.client.claimTravel(credential, status.recordId)
+        if (!claim) return { action: 'skipped', reason: '回程奖励领取未确认' }
+        return { action: 'claimed', credit: claim.rewardCredit ?? 0 }
+      } catch (error) { return { action: 'skipped', reason: '领取回程奖励失败：' + growthReason(error) } }
     }
     if (status.state === 'idle') {
       if (status.dailyLimitReached === true) return { action: 'skipped', reason: '今日旅行名额已用完' }
       if (status.dailyLimitReached !== false) return { action: 'skipped', reason: '今日旅行名额未知' }
-      const locations: any[] = await this.client.fetchTravelConfig(credential).catch(() => [])
+      let locations: any[]
+      try { locations = await this.client.fetchTravelConfig(credential) } catch (error) { return { action: 'skipped', reason: '目的地读取失败：' + growthReason(error) } }
       if (!Array.isArray(locations) || locations.length === 0) return { action: 'skipped', reason: '没有可用目的地' }
       const ordered = [...locations].sort((left, right) => (left.sort ?? 1e9) - (right.sort ?? 1e9) || left.id - right.id)
-      const next = await this.client.departTravel(credential, ordered[0].id)
-      return { action: 'departed', location: next?.location?.name ?? ordered[0].name ?? '', arriveAtMs: next?.arriveAtMs, serverNowMs: next?.serverNowMs }
+      try {
+        const next = await this.client.departTravel(credential, ordered[0].id)
+        return { action: 'departed', location: next?.location?.name ?? ordered[0].name ?? '', arriveAtMs: next?.arriveAtMs, serverNowMs: next?.serverNowMs }
+      } catch (error) { return { action: 'skipped', reason: '派出失败：' + growthReason(error) } }
     }
     return { action: 'skipped', reason: status.state === '' ? '未领养 Buddy 或该账号不支持旅行' : '未知旅行状态：' + status.state }
   }

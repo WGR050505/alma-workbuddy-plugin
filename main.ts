@@ -1093,7 +1093,7 @@ body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
 <p id="balance"></p><nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
 <p id="notice" role="status"></p>
-<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><label class="refreshLogin" id="autoWaitLabel"><input type="checkbox" id="autoWait" disabled> 自动等待冷却结束再重试（国内版）</label><label class="refreshLogin" id="mediaEnabledLabel"><input type="checkbox" id="mediaEnabled" disabled> 允许 AI 生图与生视频（当前区域）</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div><div id="growthControls"><h2>成长中心</h2><div class="checkinActions"><button id="growthStatus">查看成长状态</button><button id="growthRedeem">兑换连签奖励</button><button id="growthTravel">推进猫猫旅行</button><label><input type="checkbox" id="autoGrowthRedeem" disabled> 自动兑换连签奖励</label><label><input type="checkbox" id="autoGrowthTravel" disabled> 自动推进猫猫旅行</label></div><ul id="growthResults" aria-live="polite"></ul></div>
+<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><label class="refreshLogin" id="autoWaitLabel"><input type="checkbox" id="autoWait" disabled> 自动等待冷却结束再重试（国内版）</label><label class="refreshLogin" id="mediaEnabledLabel"><input type="checkbox" id="mediaEnabled" disabled> 允许 AI 生图与生视频（当前区域）</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div><div id="growthControls"><h2>成长中心</h2><div class="checkinActions"><button id="growthStatus">查看成长状态</button><button id="growthRedeem">兑换连签奖励</button><button id="growthTravel">推进猫猫旅行</button><button id="growthBenefits">查看福利活动</button><button id="growthClaimBenefits">领取可用福利</button><label><input type="checkbox" id="autoGrowthRedeem" disabled> 自动兑换连签奖励</label><label><input type="checkbox" id="autoGrowthTravel" disabled> 自动推进猫猫旅行</label></div><ul id="growthResults" aria-live="polite"></ul></div>
 <div class="saveActions"><button id="save" disabled>保存选择</button><button id="discard">放弃修改</button></div></section>
 <script>
 let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
@@ -1175,6 +1175,8 @@ byId('checkinClaim').onclick = () => send('checkinClaim');
 byId('growthStatus').onclick = () => send('growthStatus');
 byId('growthRedeem').onclick = () => send('growthRedeem');
 byId('growthTravel').onclick = () => send('growthTravel');
+byId('growthBenefits').onclick = () => send('growthBenefits');
+byId('growthClaimBenefits').onclick = () => send('growthClaimBenefits');
 byId('autoGrowthRedeem').onchange = event => { event.target.disabled = true; send('autoGrowthRedeem', {enabled:event.target.checked}); };
 byId('autoGrowthTravel').onchange = event => { event.target.disabled = true; send('autoGrowthTravel', {enabled:event.target.checked}); };
 byId('save').onclick = () => {
@@ -1655,16 +1657,17 @@ load();
         } finally { panel?.postMessage({region, autoCheckin: await autoEnabled()}) }
         return
       }
-      if (region === 'cn' && ['growthStatus','growthRedeem','growthTravel'].includes(message.action)) {
+      if (region === 'cn' && ['growthStatus','growthRedeem','growthTravel','growthBenefits','growthClaimBenefits'].includes(message.action)) {
         const stack = stacks.cn
         if (!stack) { panel?.postMessage({ region, growth: ['连接引擎未启动'] }); return }
         if (growthBusy) { panel?.postMessage({ region, growth: ['成长中心任务正在进行中。'] }); return }
         const accountIds = pools.cn.slice()
         const accounts = (await visibleAccounts('cn')).filter(account => accountIds.includes(account.id))
         if (!accounts.length) { panel?.postMessage({ region, growth: ['请先勾选并保存入池账号。'] }); return }
-        if (message.action !== 'growthStatus') {
-          const prompt = message.action === 'growthRedeem' ? `为入池的 ${accounts.length} 个账号兑换可领取的连签奖励？` : `为入池的 ${accounts.length} 个账号推进一步猫猫旅行？旅行中只读，回程会先领取奖励再按当日名额决定是否派出。`
-          if (await ui.showConfirmDialog(prompt, { title: message.action === 'growthRedeem' ? '确认兑换连签奖励' : '确认推进猫猫旅行' }) !== true) return
+        if (!['growthStatus','growthBenefits'].includes(message.action)) {
+          const prompt = message.action === 'growthRedeem' ? `为入池的 ${accounts.length} 个账号兑换可领取的连签奖励？` : message.action === 'growthClaimBenefits' ? `为入池的 ${accounts.length} 个账号领取当前可领的福利活动？` : `为入池的 ${accounts.length} 个账号推进一步猫猫旅行？旅行中只读，回程会先领取奖励再按当日名额决定是否派出。`
+          const title = message.action === 'growthRedeem' ? '确认兑换连签奖励' : message.action === 'growthClaimBenefits' ? '确认领取福利' : '确认推进猫猫旅行'
+          if (await ui.showConfirmDialog(prompt, { title }) !== true) return
         }
         growthBusy = true
         const results: string[] = []
@@ -1680,11 +1683,23 @@ load();
               if (status.today) parts.push(status.today.isActive ? '今日已活跃' : '今日未活跃')
               if (status.travel) parts.push(status.travel.state === 'traveling' ? `猫猫旅行中${status.travel.location?.name ? ' · ' + status.travel.location.name : ''}` : status.travel.state === 'arrived' ? '猫猫已回程待领奖' : status.travel.state === 'idle' ? '猫猫待命' : '猫猫状态未知')
               results.push(`${label}：${parts.length ? parts.join(' · ') : '未读取到成长数据'}`)
+            } else if (message.action === 'growthBenefits') {
+              const result = await stack.growthBenefits(account.id).catch(() => ({ error: '读取失败' }))
+              if (result.error) { results.push(`${label}：${result.error}`); continue }
+              const names: Record<string, string> = { compensation: '服务异常补偿', gift: '新人礼' }
+              const summary = (result.benefits ?? []).map((item: any) => `${names[item.kind] ?? item.kind}：${item.claimed ? '已领取' : item.active ? '可领取' + (item.creditNum ? '（' + item.creditNum + ' 积分）' : '') : '不可领取'}`).join('、')
+              results.push(`${label}：${summary || '没有福利活动'}`)
+            } else if (message.action === 'growthClaimBenefits') {
+              try {
+                const result = await stack.claimAvailableBenefits(account.id)
+                if (result.error) results.push(`${label}：${result.error}`)
+                else results.push(`${label}：${result.claimed?.length ? '已领取 ' + result.claimed.join('、') : '没有可领取福利'}`)
+              } catch (error) { results.push(`${label}：领取失败（${messageOf(error).replace(/\s+/g, ' ').slice(0, 100)}）`) }
             } else if (message.action === 'growthRedeem') {
               try {
                 const redeemed = await stack.growthRedeem(account.id)
                 results.push(`${label}：${redeemed.length ? redeemed.map((item: any) => `${item.tier}${item.alreadyClaimed ? ' 已领取' : ' +' + (item.credit ?? 0) + ' 积分'}`).join('、') : '没有可兑换档位'}`)
-              } catch { results.push(`${label}：兑换失败`) }
+              } catch (error) { results.push(`${label}：兑换失败（${messageOf(error).replace(/\s+/g, ' ').slice(0, 100)}）`) }
             } else {
               try {
                 const outcome = await stack.growthTravelAdvance(account.id)
@@ -1692,12 +1707,12 @@ load();
                 else if (outcome.action === 'claimed') results.push(`${label}：已领取回程奖励 +${outcome.credit ?? 0} 积分`)
                 else if (outcome.action === 'traveling') results.push(`${label}：猫猫旅行中${outcome.location ? ' · ' + outcome.location : ''}`)
                 else results.push(`${label}：${outcome.reason || '已跳过'}`)
-              } catch { results.push(`${label}：旅行操作失败`) }
+              } catch (error) { results.push(`${label}：旅行操作失败（${messageOf(error).replace(/\s+/g, ' ').slice(0, 100)}）`) }
             }
           }
         } finally { growthBusy = false }
         if (!disposed) panel?.postMessage({ region, growth: results })
-        if (message.action !== 'growthStatus' && !disposed) await refreshBalance('cn').catch(() => undefined)
+        if (!['growthStatus','growthBenefits'].includes(message.action) && !disposed) await refreshBalance('cn').catch(() => undefined)
         return
       }
       if (message.action === 'aliasAccount') {
