@@ -8,6 +8,8 @@
  * 的构建产物（见 engine.ts），本文件只负责把它组装起来，并翻译成 Alma 认识的形状。
  */
 
+import { promoLabel } from './promo'
+import { registerRelay, unregisterRelay } from './relay'
 import { aggregateChatSse } from './sse'
 
 export type Region = 'cn' | 'global'
@@ -56,6 +58,8 @@ export interface ProviderModel {
   description: string
   contextWindow: number
   maxOutputTokens: number
+  /** Official promotion or access-tier label currently attached to the model. */
+  promoLabel?: string
   /** The model's credit multiplier; absent when the upstream gave none. */
   creditMultiplier?: number
   capabilities: {
@@ -272,6 +276,7 @@ export class RegionStack {
   private readonly logger: RegionLogger
   private readonly events: RegionEvents
   private origin = ''
+  private relayOrigin = ''
   private credentialKnown = false
   private credentialCheckedAt = 0
 
@@ -324,10 +329,12 @@ export class RegionStack {
   async start(): Promise<void> {
     await this.shim.ready
     this.origin = this.shim.baseUrl()
+    this.relayOrigin = await registerRelay(this.region, this.origin, this.shim.token())
   }
 
   /** Stop the local endpoint and drop its open connections. */
   async stop(): Promise<void> {
+    unregisterRelay(this.region, this.origin, this.shim.token())
     try {
       await this.shim.close()
     } catch {
@@ -337,7 +344,7 @@ export class RegionStack {
 
   /** The OpenAI-compatible base URL Alma's model client should call. */
   baseUrl(): string {
-    return `${this.origin}/v1`
+    return `${this.relayOrigin || this.origin}/v1`
   }
 
   /** The shared secret the local endpoint requires. It lives in memory only. */
@@ -567,16 +574,18 @@ export class RegionStack {
       efforts.length > 0 ? `思考档位 ${efforts.join('/')}` : '无思考档位',
       functionCalling ? '支持工具调用' : '不支持工具调用',
     ]
+    const promo = promoLabel(model?.promos, Date.now())
     const original = typeof model?.description === 'string' ? model.description.trim() : ''
     // The name carries the price tag: 免费, or ×0.79.
     const tag = free ? '（免费）' : multiplier === undefined ? '' : `（×${multiplier}）`
 
     return {
       id: String(model.id),
-      name: `${String(model.name ?? model.id)}${tag}`,
+      name: `${String(model.name ?? model.id)}${promo ? ` · ${promo}` : ''}${tag}`,
       description: `${attributes.join(' · ')}。${original}`,
       contextWindow,
       maxOutputTokens,
+      ...(promo === undefined ? {} : { promoLabel: promo }),
       ...(multiplier === undefined ? {} : { creditMultiplier: multiplier }),
       capabilities: {
         streaming: true,

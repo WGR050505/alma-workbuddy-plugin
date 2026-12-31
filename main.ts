@@ -237,7 +237,7 @@ export async function activate(context: any) {
   // ---- Model lists -----------------------------------------------------------
 
   // v2: the list now carries the model's price tag in its name and attributes.
-  const modelsKey = (region: Region): string => `models.v2.${region}`
+  const modelsKey = (region: Region): string => `models.v3.${region}`
 
   const refreshModels = async (region: Region): Promise<ProviderModel[]> => {
     const stack = stacks[region]
@@ -1003,13 +1003,14 @@ export async function activate(context: any) {
 <style>
 body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-background);margin:18px}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}button,select,input[type=search]{font:inherit;color:inherit;background:transparent;border:0;border-radius:999px;padding:7px 12px}button{cursor:pointer}button:hover,select,input[type=search],[aria-pressed=true]{background:var(--alma-muted)}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--alma-primary);outline-offset:2px}#save{background:var(--alma-primary);color:var(--alma-primary-foreground)}#balance{font-size:1.3rem;font-weight:600;letter-spacing:-.025em}p,small{color:var(--alma-muted-foreground)}.account,details{border-bottom:1px solid var(--alma-border);padding:11px 0;min-width:0}.account h3{font-size:inherit;margin:0 0 5px;overflow-wrap:anywhere}.account label{display:inline-flex;align-items:center;gap:5px;margin-right:14px;font-size:.85rem}.account input{accent-color:var(--alma-primary)}summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:baseline;overflow-wrap:anywhere}summary span:last-child{flex:none;font-size:.75rem;border-radius:999px;padding:2px 8px;background:var(--alma-muted)}details p{margin:6px 0 0}input[type=search]{width:100%;box-sizing:border-box;margin-bottom:8px}select{max-width:100%}
 .modelRow{display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(62px,auto) 46px;align-items:center;gap:5px;padding:9px 0;border-bottom:1px solid var(--alma-border)}.modelRow>span{overflow-wrap:anywhere}.modelRow select{width:100%;max-width:106px;padding:4px;font-size:.8rem}.modelHeader{color:var(--alma-muted-foreground);font-size:.75rem}.modelToggle{appearance:none;width:32px;height:18px;border-radius:999px;background:var(--alma-muted);border:1px solid var(--alma-muted-foreground);position:relative;cursor:pointer;margin:auto}.modelToggle:before{content:'';position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--alma-muted-foreground)}.modelToggle:checked{background:var(--alma-primary);border-color:var(--alma-primary)}.modelToggle:checked:before{left:16px;background:var(--alma-primary-foreground)}.modelToggle:disabled{opacity:.5}
-#accountControls{display:grid;gap:18px}#accountControls[hidden]{display:none} .accountSettings,.accountActions,.checkinActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.accountSettings{justify-content:space-between}.accountSettings input{width:5ch;color:inherit;background:var(--alma-muted);border:0;border-radius:999px;padding:5px 9px}.account{display:grid;grid-template-columns:minmax(64px,1fr) 54px 54px;align-items:center;gap:6px;padding:9px 0}.account h3{margin:0}.account label{justify-content:center;margin:0}.accountHeading{color:var(--alma-muted-foreground);font-size:.8rem}.accountHeading span:not(:first-child){text-align:center}#checkinControls h2{font-size:1rem;margin:0 0 7px}#checkinResults{margin:6px 0 0;padding-left:18px;color:var(--alma-muted-foreground)}#loginStatus:empty,#checkinResults:empty{display:none}#loginStatus{margin:0}.saveActions{display:flex;gap:6px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--alma-border)}
+#accountControls{display:grid;gap:18px}#accountControls[hidden]{display:none} .accountSettings,.accountActions,.checkinActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.accountSettings{justify-content:space-between}.accountSettings input{width:5ch;color:inherit;background:var(--alma-muted);border:0;border-radius:999px;padding:5px 9px}.account{display:grid;grid-template-columns:minmax(64px,1fr) 54px 34px 54px;align-items:center;gap:4px;padding:9px 0}.accountOrder{display:flex;justify-content:center;gap:2px}.accountOrder[hidden]{display:none}.accountOrder button{padding:2px 4px;min-width:0;font-size:.75rem;line-height:1.2}.account h3{margin:0}.account label{justify-content:center;margin:0}.accountHeading{color:var(--alma-muted-foreground);font-size:.8rem}.accountHeading span:not(:first-child){text-align:center}#checkinControls h2{font-size:1rem;margin:0 0 7px}#checkinResults{margin:6px 0 0;padding-left:18px;color:var(--alma-muted-foreground)}#loginStatus:empty,#checkinResults:empty{display:none}#loginStatus{margin:0}.saveActions{display:flex;gap:6px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--alma-border)}
 .featureTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:4px;background:var(--alma-muted);border-radius:999px;margin-bottom:20px}.featureTabs button{padding:6px 2px;min-width:0}.featureTabs button[aria-pressed=true]{background:var(--alma-background);font-weight:600}
+.modelName{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.modelBadge{font-size:.68rem;line-height:1.4;padding:1px 5px;border-radius:999px;white-space:nowrap;font-weight:600}.modelBadge.promo{background:color-mix(in srgb,var(--alma-primary) 16%,transparent);color:var(--alma-primary)}.modelBadge.pro{background:color-mix(in srgb,var(--alma-muted-foreground) 18%,transparent);color:var(--alma-foreground)}
 </style>
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
 <p id="balance"></p><nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
 <p id="notice" role="status"></p>
-<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
+<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><div><div class="account accountHeading"><span>账号</span><span>入池</span><span></span><span id="attendanceHeading">签到</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
 <div class="saveActions"><button id="save" disabled>保存选择</button><button id="discard">放弃修改</button></div></section>
 <script>
 let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
@@ -1088,7 +1089,15 @@ alma.onMessage(message => {
       list.replaceChildren(...matching.map(model => {
         const row = document.createElement('div'); row.className = 'modelRow';
         const name = document.createElement('span'), price = document.createElement('span');
-        name.textContent = model.name; name.title = model.details || model.id; price.textContent = model.price;
+        name.className = 'modelName';
+        name.append(document.createTextNode(model.name));
+        if (model.badge) {
+          const badge = document.createElement('span');
+          badge.className = 'modelBadge ' + (/pro/i.test(model.badge) ? 'pro' : 'promo');
+          badge.textContent = model.badge;
+          name.append(badge);
+        }
+        name.title = model.details || model.id; price.textContent = model.price;
         const enabled = document.createElement('input'); enabled.className = 'modelToggle'; enabled.setAttribute('role','switch'); enabled.setAttribute('aria-label',model.name + '：在 Alma 启用');
         enabled.type = 'checkbox'; enabled.checked = model.enabled; enabled.disabled = model.enabled === null;
         enabled.onchange = () => { enabled.disabled = true; send('modelEnable',{model:model.id, enabled:enabled.checked, request:pageRequest}); };
@@ -1119,10 +1128,29 @@ alma.onMessage(message => {
     const title = document.createElement('h3');
     title.textContent = row.name + (row.current ? ' · 当前' : '');
     group.append(title);
+    const order = document.createElement('div'); order.className = 'accountOrder';
+    order.hidden = !row.checked;
+    for (const [direction, caption] of [['up','上移'],['down','下移']]) {
+      const button = document.createElement('button');
+      button.textContent = direction === 'up' ? '↑' : '↓';
+      button.setAttribute('aria-label',row.name + '：' + caption + '入池顺序');
+      button.onclick = () => {
+        const siblingKey = direction === 'up' ? 'previousElementSibling' : 'nextElementSibling';
+        let sibling = group[siblingKey];
+        while (sibling && !sibling.querySelector('input[name=pool]').checked) sibling = sibling[siblingKey];
+        if (sibling) {
+          if (direction === 'up') sibling.before(group);
+          else sibling.after(group);
+        }
+      };
+      order.append(button);
+    }
     for (const [name,text,checked] of [['pool','加入账号池',row.checked], ...(region === 'cn' ? [['attendance','加入签到名单',row.attendance]] : [])]) {
       const label = document.createElement('label'), input = document.createElement('input');
       input.type = 'checkbox'; input.name = name; input.checked = checked; input.value = String(index);
+      if (name === 'pool') input.onchange = () => { order.hidden = !input.checked; };
       input.setAttribute('aria-label',row.name + '：' + text); label.append(input); group.append(label);
+      if (name === 'pool') group.append(order);
     }
     return group;
   }));
@@ -1135,7 +1163,9 @@ load();
   const sendAccounts = async (region: Region, notice = '') => {
     const stack = stacks[region]
     if (!stack) { panel?.postMessage({ region, notice: '连接引擎未启动' }); return }
-    const accounts = await visibleAccounts(region)
+    const poolOrder = pools[region];
+    const rank = (id: string) => { const index = poolOrder.indexOf(id); return index === -1 ? Infinity : index };
+    const accounts = (await visibleAccounts(region)).slice().sort((left, right) => rank(left.id) - rank(right.id))
     const selected = stack.selectedAccountId()
     const current = stack.rotatedAccount() ?? selected
     const snapshot = ++snapshotNumber
@@ -1260,7 +1290,7 @@ load();
           notice = payload?.choices?.[0]?.message?.content ? '模型测试通过' : response ? '模型测试未通过（HTTP ' + response.status + '）' : '模型测试未完成：超时或连接异常'
         }
         if (!enabled && !notice) notice = '无法读取启用列表，请使用 Alma 模型设置。'
-        panel?.postMessage({ region, request:message.request, notice, models:models.map(model => ({ id:model.id, name:model.name.replace(/（(?:免费|×[^）]+)）$/, ''), price:model.creditMultiplier === 0 ? '免费' : model.creditMultiplier === undefined ? '倍率未知' : '×' + model.creditMultiplier, details:model.description, enabled:enabled ? enabled.includes(model.id) : null, effort:stack?.defaultEfforts.get(model.id) ?? '', levels:model.capabilities.reasoningLevels ?? [] })) })
+        panel?.postMessage({ region, request:message.request, notice, models:models.map(model => ({ id:model.id, name:model.name.replace(/（(?:免费|×[^）]+)）$/, '').replace(model.promoLabel ? ' · ' + model.promoLabel : '', ''), badge:model.promoLabel ?? '', price:model.creditMultiplier === 0 ? '免费' : model.creditMultiplier === undefined ? '倍率未知' : '×' + model.creditMultiplier, details:model.description, enabled:enabled ? enabled.includes(model.id) : null, effort:stack?.defaultEfforts.get(model.id) ?? '', levels:model.capabilities.reasoningLevels ?? [] })) })
       }
       if (message.action === 'capabilities') panel?.postMessage({ region, request: message.request, info: ['生图与生视频：通过 WorkBuddy 工具调用，可能扣积分。', region === 'cn' ? '签到：在账号页查看状态或手动领取；自动签到默认关闭。' : '国际版不支持签到。'] })
       if (message.action === 'diagnostics') {
