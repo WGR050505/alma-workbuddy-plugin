@@ -1007,12 +1007,12 @@ body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-
 .featureTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:4px;background:var(--alma-muted);border-radius:999px;margin-bottom:20px}.featureTabs button{padding:6px 2px;min-width:0}.featureTabs button[aria-pressed=true]{background:var(--alma-background);font-weight:600}
 .modelName{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.modelBadge{font-size:.68rem;line-height:1.4;padding:1px 5px;border-radius:999px;white-space:nowrap;font-weight:600}.modelBadge.promo{background:color-mix(in srgb,var(--alma-primary) 16%,transparent);color:var(--alma-primary)}.modelBadge.pro{background:color-mix(in srgb,var(--alma-muted-foreground) 18%,transparent);color:var(--alma-foreground)}
 .infoPage{display:grid;gap:0}.infoSection{padding:12px 0;border-bottom:1px solid var(--alma-border)}.infoSection h2{font-size:.9rem;margin:0 0 8px}.infoRow{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:4px 0}.infoRow>span:first-child{color:var(--alma-muted-foreground);flex:none}.infoRow>span:last-child{text-align:right;overflow-wrap:anywhere}.infoModels{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}.infoModels span{font-size:.78rem;background:var(--alma-muted);border-radius:999px;padding:3px 8px}.infoFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}.infoFooter small{color:var(--alma-muted-foreground);line-height:1.4}
-.accountIdentity{min-width:0}.credentialMeta{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:.72rem;color:var(--alma-muted-foreground);flex-wrap:wrap}.credentialMeta.expired,.credentialMeta.warn{color:var(--alma-destructive)}.expiryBar{display:inline-block;width:38px;height:4px;border-radius:999px;background:var(--alma-muted);overflow:hidden;vertical-align:middle}.expiryBar i{display:block;height:100%;background:var(--alma-primary)}.removeAccount{padding:1px 6px;font-size:.7rem;color:var(--alma-muted-foreground);border-radius:999px}.removeAccount:hover{color:var(--alma-destructive);background:var(--alma-muted)}
+.accountIdentity{min-width:0}.credentialMeta{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:.72rem;color:var(--alma-muted-foreground);flex-wrap:wrap}.credentialMeta.expired,.credentialMeta.warn{color:var(--alma-destructive)}.expiryBar{display:inline-block;width:38px;height:4px;border-radius:999px;background:var(--alma-muted);overflow:hidden;vertical-align:middle}.expiryBar i{display:block;height:100%;background:var(--alma-primary)}.aliasAccount,.removeAccount{padding:1px 6px;font-size:.7rem;color:var(--alma-muted-foreground);border-radius:999px}.removeAccount:hover{color:var(--alma-destructive);background:var(--alma-muted)}.refreshLogin{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;color:var(--alma-muted-foreground)}
 </style>
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
 <p id="balance"></p><nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
 <p id="notice" role="status"></p>
-<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
+<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div>
 <div class="saveActions"><button id="save" disabled>保存选择</button><button id="discard">放弃修改</button></div></section>
 <script>
 let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
@@ -1082,6 +1082,7 @@ byId('capabilityPage').onclick = () => setPage('capabilities');
 byId('diagnosticPage').onclick = () => setPage('diagnostics');
 byId('discard').onclick = load;
 byId('autoCheckin').onchange = event => { event.target.disabled = true; send('autoCheckin', {enabled:event.target.checked}); };
+byId('autoRefresh').onchange = event => { event.target.disabled = true; send('autoRefreshLogin', {enabled:event.target.checked}); };
 byId('checkinStatus').onclick = () => send('checkinStatus');
 byId('checkinClaim').onclick = () => send('checkinClaim');
 byId('save').onclick = () => {
@@ -1225,6 +1226,7 @@ alma.onMessage(message => {
   if (message.request === pageRequest && Array.isArray(message.info)) byId('info').replaceChildren(...message.info.map(line => { const item = document.createElement('p'); item.textContent = line; return item; }));
   if (Array.isArray(message.checkin)) byId('checkinResults').replaceChildren(...message.checkin.map(line => { const item = document.createElement('li'); item.textContent = line; return item; }));
   if (typeof message.autoCheckin === 'boolean') { byId('autoCheckin').checked = message.autoCheckin; byId('autoCheckin').disabled = false; }
+  if (typeof message.autoRefresh === 'boolean') { byId('autoRefresh').checked = message.autoRefresh; byId('autoRefresh').disabled = false; }
   if (!message.rows) return;
   snapshot = message.snapshot;
   byId('floor').value = String(message.floor ?? 0);
@@ -1242,8 +1244,9 @@ alma.onMessage(message => {
     const expiryText = document.createElement('span'); expiryText.textContent = expiry.text;
     if (expiry.width !== null) { const bar = document.createElement('span'); bar.className = 'expiryBar'; const fill = document.createElement('i'); fill.style.width = expiry.width + '%'; bar.append(fill); meta.append(expiryText, bar); } else meta.append(expiryText);
     if (row.enterprise) { const enterprise = document.createElement('span'); enterprise.textContent = '企业版'; meta.append(enterprise); }
+    const aliasButton = document.createElement('button'); aliasButton.className = 'aliasAccount'; aliasButton.textContent = '别名'; aliasButton.setAttribute('aria-label', row.name + '：设置账号别名'); aliasButton.onclick = () => send('aliasAccount', { snapshot, index });
     const remove = document.createElement('button'); remove.className = 'removeAccount'; remove.textContent = '移除'; remove.setAttribute('aria-label', row.name + '：从插件移除账号'); remove.onclick = () => send('removeAccount', { snapshot, index });
-    meta.append(remove);
+    meta.append(aliasButton, remove);
     identity.append(meta); group.append(identity);
     const order = document.createElement('div'); order.className = 'accountOrder';
     order.hidden = !row.checked;
@@ -1295,9 +1298,12 @@ load();
     if (snapshots.size > 32) snapshots.delete(snapshot - 32)
     const record = credits[region]
     const savedAttendance: string[] = region === 'cn' ? await storage.local.get('attendance.cn', []) : []
-    panel?.postMessage({ region, snapshot, notice, login: { status: loginPanels[region]?.status ?? '', canCopy: !!loginPanels[region]?.url, pending: !!loginPanels[region]?.url || loginPanels[region]?.status === '正在获取登录地址…', saving: loginPanels[region]?.status === '正在保存账号…' }, floor: poolFloor[region], autoCheckin: region === 'cn' && await storage.local.get('attendance.auto.cn', false) === true,
+    const rawAliases = await storage.local.get('aliases.' + region, {})
+    const aliases: Record<string, unknown> = rawAliases && typeof rawAliases === 'object' && !Array.isArray(rawAliases) ? rawAliases : {}
+    const displayName = (account: RegionAccount, index: number) => { const original = account.name.trim(); const fallback = original || `账号 ${index + 1}`; const alias = typeof aliases[account.id] === 'string' ? String(aliases[account.id]).trim() : ''; return alias ? (original ? alias + ' · ' + original : alias) : fallback }
+    panel?.postMessage({ region, snapshot, notice, login: { status: loginPanels[region]?.status ?? '', canCopy: !!loginPanels[region]?.url, pending: !!loginPanels[region]?.url || loginPanels[region]?.status === '正在获取登录地址…', saving: loginPanels[region]?.status === '正在保存账号…' }, floor: poolFloor[region], autoCheckin: region === 'cn' && await storage.local.get('attendance.auto.cn', false) === true, autoRefresh: await storage.local.get('refresh.auto.' + region, true) === true,
       balance: record.balanceError ? '余额读取失败' : record.balance === undefined ? '余额暂无' : `${pools[region].length ? '账号池总余额' : '余额'} ${formatCredits(record.balance)}`,
-      rows: accounts.map((account, index) => ({ name: account.name.trim() || `账号 ${index + 1}`,
+      rows: accounts.map((account, index) => ({ name: displayName(account, index),
         checked: pools[region].includes(account.id),
         fixed: account.id === selected, attendance: savedAttendance.includes(account.id),
         current: account.id === current, expiresAtMs: account.expiresAtMs ?? null, issuedAtMs: account.issuedAtMs ?? null, enterprise: account.enterprise === true })),
@@ -1341,6 +1347,21 @@ load();
   const tickCheckin = () => void runCheckins('auto').catch(() => logger.warn('[workbuddy] 自动签到未完成'))
   const checkinTimer = setInterval(tickCheckin, 30 * 60_000)
   tickCheckin()
+  const runExpiryRefresh = async (region: Region) => {
+    if (disposed) return
+    const stack = stacks[region]
+    if (!stack || await storage.local.get('refresh.auto.' + region, true) !== true) return
+    let changed = false
+    for (const account of await visibleAccounts(region)) {
+      if (account.owner !== 'plugin' || !pools[region].includes(account.id)) continue
+      try {
+        if (await stack.refreshIfExpiring(account.id)) { changed = true; logger.info(`[workbuddy:${region}] refreshed an expiring login`) }
+      } catch { logger.warn(`[workbuddy:${region}] an expiring login was not refreshed`) }
+    }
+    if (changed && !disposed) { await refreshBalance(region).catch(() => undefined); await sendAccounts(region).catch(() => undefined) }
+  }
+  const refreshLoginTimer = setInterval(() => { for (const region of REGIONS) void runExpiryRefresh(region).catch(() => undefined) }, 30 * 60_000)
+  for (const region of REGIONS) void runExpiryRefresh(region).catch(() => undefined)
   const panelSubscription = panel?.onMessage(async (message: any) => {
     const region = message?.region
     if (region !== 'cn' && region !== 'global') return
@@ -1480,6 +1501,23 @@ load();
         await runCheckins(message.action === 'checkinClaim' ? 'manual' : 'status')
         return
       }
+      if (message.action === 'aliasAccount') {
+        const previous = snapshots.get(message.snapshot)
+        const stack = stacks[region]
+        if (!stack || !previous || previous.region !== region || !Number.isInteger(message.index)) return
+        const account = (await visibleAccounts(region)).find(entry => entry.id === previous.ids[message.index])
+        if (!account) { await sendAccounts(region, '账号列表已变化，请重试。'); return }
+        const rawAliases = await storage.local.get('aliases.' + region, {})
+        const aliases: Record<string, string> = rawAliases && typeof rawAliases === 'object' && !Array.isArray(rawAliases) ? { ...rawAliases } : {}
+        const answer = await ui.showInputBox({ title: '账号别名', prompt: '输入别名（最多 32 个可见字符），留空恢复原账号名。', value: aliases[account.id] ?? '', placeholder: '例如：工作号' })
+        if (answer === undefined) return
+        const alias = String(answer).trim()
+        if (alias.length > 32 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(alias)) { await sendAccounts(region, '别名无效：最多 32 个字符，且不能包含控制或方向覆盖字符。'); return }
+        if (alias) aliases[account.id] = alias; else delete aliases[account.id]
+        await storage.local.set('aliases.' + region, aliases)
+        await sendAccounts(region, alias ? '已保存账号别名' : '已恢复原账号名')
+        return
+      }
       if (message.action === 'removeAccount') {
         const previous = snapshots.get(message.snapshot)
         const stack = stacks[region]
@@ -1500,10 +1538,18 @@ load();
           const nextAttendance = Array.isArray(savedAttendance) ? savedAttendance.filter(accountId => accountId !== account.id) : []
           await storage.local.set('attendance.cn', nextAttendance)
         }
+        const rawAliases = await storage.local.get('aliases.' + region, {})
+        if (rawAliases && typeof rawAliases === 'object' && !Array.isArray(rawAliases)) { const aliases = { ...rawAliases }; delete aliases[account.id]; await storage.local.set('aliases.' + region, aliases) }
         const saved = String(await storage.local.get(accountKey(region), '') ?? '')
         if (saved === account.id) await storage.local.delete(accountKey(region)).catch(() => undefined)
         await refreshBalance(region).catch(() => undefined)
         await sendAccounts(region, `已从插件移除「${label}」，WorkBuddy 桌面端登录未改动。`)
+        return
+      }
+      if (message.action === 'autoRefreshLogin' && typeof message.enabled === 'boolean') {
+        await storage.local.set('refresh.auto.' + region, message.enabled)
+        await sendAccounts(region, message.enabled ? '已开启自动续期' : '已关闭自动续期')
+        if (message.enabled) void runExpiryRefresh(region).catch(() => undefined)
         return
       }
       if (message.action === 'rescanAccounts') {
@@ -1553,6 +1599,7 @@ load();
         if (id) oauthCancel(id, region)
       }
       clearInterval(checkinTimer)
+      clearInterval(refreshLoginTimer)
       panelSubscription?.dispose()
       panelCommand.dispose()
       panel?.dispose()

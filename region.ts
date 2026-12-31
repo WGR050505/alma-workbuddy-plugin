@@ -447,6 +447,19 @@ export class RegionStack {
     return typeof this.store.clearDismissals === 'function' ? await this.store.clearDismissals() === true : false
   }
 
+  /** Refresh a plugin-owned credential when it is inside the early-renewal window. */
+  async refreshIfExpiring(accountId: string): Promise<boolean> {
+    const credential = await this.store.credentialFor(accountId)
+    if (!credential || !credential.refreshToken || !Number.isFinite(credential.expiresAtMs) || credential.expiresAtMs <= 0) return false
+    const now = Date.now()
+    const issued = Number.isFinite(credential.lastRefreshAtMs) ? credential.lastRefreshAtMs : 0
+    const lifetime = issued > 0 && credential.expiresAtMs > issued ? credential.expiresAtMs - issued : 0
+    const margin = Math.min(5 * 86400000, lifetime > 0 ? lifetime * 0.25 : 5 * 86400000)
+    if (credential.expiresAtMs > now + margin) return false
+    await this.store.refreshNow(credential, 'alma-expiry-refresh')
+    return true
+  }
+
   /** Choose which account serves this region. No id means: follow the desktop app's current login. */
   selectAccount(accountId: string | undefined): void {
     this.store.selectAccount(accountId === undefined || accountId === '' ? undefined : accountId)
