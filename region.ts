@@ -10,6 +10,7 @@
 
 import { promoLabel } from './promo'
 import { registerRelay, unregisterRelay } from './relay'
+import { activateGrowth } from './growth-acp'
 import { aggregateChatSse } from './sse'
 
 export type Region = 'cn' | 'global'
@@ -538,6 +539,29 @@ export class RegionStack {
   }
 
   // ---- Media (image and video generation) ------------------------------------
+
+  /** Light up today's growth heatmap through one console ACP session (idempotent). */
+  async growthActivate(accountId: string, modelId: string): Promise<{ status: string; score?: number; reason?: string }> {
+    let credential
+    try { credential = await this.store.credentialForUse(accountId) } catch (error) { return { status: 'failed', reason: growthReason(error) } }
+    if (!credential) return { status: 'failed', reason: '登录不可用，请重新登录' }
+    if (credential.enterpriseId) return { status: 'failed', reason: '企业账号不支持个人成长中心' }
+    const host = String(credential.domain ?? '').includes('workbuddy.ai') ? 'https://www.workbuddy.ai' : 'https://www.codebuddy.cn'
+    try {
+      return await activateGrowth({
+        base: host,
+        accessToken: credential.accessToken,
+        origin: host,
+        model: modelId,
+        heatmap: async () => {
+          const cell = await this.client.fetchGrowthToday(credential)
+          return cell === undefined ? undefined : { isActive: cell.isActive === true, score: cell.score ?? 0 }
+        },
+      })
+    } catch (error) {
+      return { status: 'failed', reason: growthReason(error) }
+    }
+  }
 
   /** Read benefit campaigns for one account. */
   async growthBenefits(accountId: string): Promise<any> {
