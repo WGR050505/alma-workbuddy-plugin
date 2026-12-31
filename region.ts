@@ -15,6 +15,13 @@ import { aggregateChatSse } from './sse'
 
 export type Region = 'cn' | 'global'
 
+export interface RegionAdvancedOptions {
+  usageIdentity?: boolean
+  keepPromptLast?: boolean
+  sessionTitle?: { enabled: boolean; model: string }
+  extraInjectedPrefixes?: string[]
+}
+
 export const REGION_LABEL: Record<Region, string> = { cn: '国内版', global: '国际版' }
 
 /** What the engine reports about one answered request. */
@@ -288,22 +295,24 @@ export class RegionStack {
   private readonly shim: any
   private readonly logger: RegionLogger
   private readonly events: RegionEvents
+  private readonly advanced: RegionAdvancedOptions
   private origin = ''
   private relayOrigin = ''
   private credentialKnown = false
   private credentialCheckedAt = 0
 
-  constructor(engine: any, region: Region, logger: RegionLogger, events: RegionEvents = {}) {
+  constructor(engine: any, region: Region, logger: RegionLogger, events: RegionEvents = {}, advanced: RegionAdvancedOptions = {}) {
     this.region = region
     this.engine = engine
     this.logger = logger
     this.events = events
+    this.advanced = advanced
 
     const warn = (message: string): void => logger.warn(`[workbuddy:${region}] ${message}`)
     // stableConversationId and globalCatalogMode mirror the DSH plugin's defaults:
     // the first keeps a request's conversation key stable, which the DSH project
     // measured as a large prompt-cache gain; the second is its current catalog policy.
-    this.client = new engine.WorkBuddyUpstreamClient(warn, { stableConversationId: true }, { globalCatalogMode: 'desktop' })
+    this.client = new engine.WorkBuddyUpstreamClient(warn, { stableConversationId: true, usageIdentity: advanced.usageIdentity === true }, { globalCatalogMode: 'desktop' })
     this.store = new engine.WorkBuddyCredentialStore({
       region,
       refresh: (credential: any) => this.client.refreshToken(credential),
@@ -329,6 +338,9 @@ export class RegionStack {
       catalog: this.catalog,
       logger: { warn, error: (message: string) => logger.error(`[workbuddy:${region}] ${message}`) },
       channelPerturbation: 'failure',
+      keepPromptLast: advanced.keepPromptLast === true,
+      extraInjectedPrefixes: advanced.extraInjectedPrefixes ?? [],
+      sessionTitle: { enabled: advanced.sessionTitle?.enabled === true, model: advanced.sessionTitle?.model || 'wb-lite' },
       onUpstreamUsage: (usage: RequestUsage, accountId?: string) => this.events.onUsage?.(usage, accountId),
       onAccountFailure: (accountId: string, failure: { status: number, kind: string, message: string, modelId?: string }) =>
         this.events.onAccountFailure?.(accountId, failure),
@@ -498,6 +510,11 @@ export class RegionStack {
   /** The pool account the engine last rotated to, if any. */
   rotatedAccount(): string | undefined {
     return this.store.rotatedAccount()
+  }
+
+  /** Toggle the client-identity header format on the live client. */
+  setUsageIdentity(enabled: boolean): void {
+    if (this.client?.baseIdentity && typeof this.client.baseIdentity === 'object') this.client.baseIdentity.usageIdentity = enabled === true
   }
 
   /** Resolve the credential that would serve the next request. */

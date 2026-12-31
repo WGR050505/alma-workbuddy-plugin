@@ -13,6 +13,8 @@ interface SearchDeps {
   stacks: Partial<Record<Region, RegionStack>>
   engine: any
   logger: any
+  agentic?: () => boolean
+  maxContentChars?: () => number
 }
 
 function messageOf(error: unknown): string {
@@ -43,8 +45,8 @@ export function registerSearchTool(deps: SearchDeps): Array<{ dispose(): void }>
       return await stack.refreshAfterSessionDead(credential)
     },
     cnBase: () => '',
-    agentic: () => false,
-    maxContentChars: () => 30000,
+    agentic: () => deps.agentic?.() === true,
+    maxContentChars: () => deps.maxContentChars?.() ?? 30000,
     logger,
   })
   const tool = context.tools.register('search', {
