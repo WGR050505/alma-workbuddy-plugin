@@ -10,7 +10,11 @@
   "engines": {
     "alma": ">=0.1.0"
   },
-  "type": ["provider", "ui", "tool"],
+  "type": [
+    "provider",
+    "ui",
+    "tool"
+  ],
   "permissions": [
     "providers:manage",
     "tools:register",
@@ -21,7 +25,9 @@
     "network:domain:workbuddy.ai",
     "network:domain:codebuddy.cn"
   ],
-  "activationEvents": ["onStartup"],
+  "activationEvents": [
+    "onStartup"
+  ],
   "contributes": {
     "tools": [
       {
@@ -33,6 +39,11 @@
         "id": "draw_video",
         "name": "WorkBuddy 生视频",
         "description": "用 WorkBuddy 生成视频，真实扣除积分"
+      },
+      {
+        "id": "search",
+        "name": "WorkBuddy 联网搜索",
+        "description": "用 WorkBuddy 登录态联网搜索网页，返回摘要和来源链接"
       }
     ],
     "providers": [

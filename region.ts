@@ -490,6 +490,16 @@ export class RegionStack {
     return this.store.rotatedAccount()
   }
 
+  /** Resolve the credential that would serve the next request. */
+  async resolveCredential(): Promise<any> {
+    return await this.store.resolve()
+  }
+
+  /** Refresh a credential after the upstream reports its session as dead. */
+  async refreshAfterSessionDead(credential: any): Promise<any> {
+    return await this.store.refreshAfterSessionDead(credential)
+  }
+
   /** A pool account's credential, ready to use. Undefined when its login is not on this machine. */
   async poolCredential(accountId: string): Promise<any | undefined> {
     return this.store.credentialForUse(accountId)

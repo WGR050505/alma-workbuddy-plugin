@@ -21,6 +21,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { loadEngine, locateEngine } from './engine'
 import { REGION_LABEL, RegionStack, type ProviderModel, type Region, type RegionAccount } from './region'
 import { registerMediaTools } from './media-tools'
+import { registerSearchTool } from './search-tool'
 import { oauthCancel, oauthPoll, oauthStart } from './oauth'
 import {
   credentialOfTransferRecord,
@@ -59,6 +60,7 @@ export async function activate(context: any) {
   const failedRefreshAt: Partial<Record<Region, number>> = {}
   let loadError: string | undefined
   let engineVersion = ''
+  let engineModule: any
 
   // ---- Credits ----------------------------------------------------------------
 
@@ -204,6 +206,7 @@ export async function activate(context: any) {
     const location = await locateEngine(context.extensionPath)
     const storageRoot = context.globalStoragePath ?? context.storagePath ?? join(homedir(), '.config', 'alma', 'plugins', 'workbuddy')
     const engine = await loadEngine(location, join(storageRoot, 'engine'))
+    engineModule = engine.module
     engineVersion = engine.version
     logger.info(`[workbuddy] engine ready: dsh-connect-workbuddy ${engine.version}`)
     const savedPauses = await storage.local.get('pool.pauses.cn', {}).catch(() => undefined)
@@ -1054,6 +1057,13 @@ export async function activate(context: any) {
 
   logger.info('[workbuddy] plugin activated')
 
+  let searchToolDisposables: Array<{ dispose(): void }> = []
+  try {
+    searchToolDisposables = registerSearchTool({ context, stacks, engine: engineModule, logger })
+  } catch (error) {
+    logger.warn(`[workbuddy] could not register the search tool: ${messageOf(error)}`)
+  }
+
   // ---- Media tools (image and video generation) -------------------------------
 
   let mediaToolDisposables: Array<{ dispose(): void }> = []
@@ -1083,7 +1093,7 @@ body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
 <p id="balance"></p><nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button></nav>
 <p id="notice" role="status"></p>
-<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><label class="refreshLogin" id="autoWaitLabel"><input type="checkbox" id="autoWait" disabled> 自动等待冷却结束再重试（国内版）</label><label class="refreshLogin" id="mediaEnabledLabel"><input type="checkbox" id="mediaEnabled" disabled> 允许 AI 生图与生视频（当前区域）</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div><div id="growthControls"><h2>成长中心</h2><div class="checkinActions"><button id="growthStatus">查看成长状态</button><button id="growthRedeem">兑换连签奖励</button><button id="growthTravel">推进猫猫旅行</button></div><ul id="growthResults" aria-live="polite"></ul></div>
+<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><label class="refreshLogin" id="autoWaitLabel"><input type="checkbox" id="autoWait" disabled> 自动等待冷却结束再重试（国内版）</label><label class="refreshLogin" id="mediaEnabledLabel"><input type="checkbox" id="mediaEnabled" disabled> 允许 AI 生图与生视频（当前区域）</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div><div id="growthControls"><h2>成长中心</h2><div class="checkinActions"><button id="growthStatus">查看成长状态</button><button id="growthRedeem">兑换连签奖励</button><button id="growthTravel">推进猫猫旅行</button><label><input type="checkbox" id="autoGrowthRedeem" disabled> 自动兑换连签奖励</label><label><input type="checkbox" id="autoGrowthTravel" disabled> 自动推进猫猫旅行</label></div><ul id="growthResults" aria-live="polite"></ul></div>
 <div class="saveActions"><button id="save" disabled>保存选择</button><button id="discard">放弃修改</button></div></section>
 <script>
 let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
@@ -1165,6 +1175,8 @@ byId('checkinClaim').onclick = () => send('checkinClaim');
 byId('growthStatus').onclick = () => send('growthStatus');
 byId('growthRedeem').onclick = () => send('growthRedeem');
 byId('growthTravel').onclick = () => send('growthTravel');
+byId('autoGrowthRedeem').onchange = event => { event.target.disabled = true; send('autoGrowthRedeem', {enabled:event.target.checked}); };
+byId('autoGrowthTravel').onchange = event => { event.target.disabled = true; send('autoGrowthTravel', {enabled:event.target.checked}); };
 byId('save').onclick = () => {
   const indices = name => [...byId('accounts').querySelectorAll('input[name='+name+']:checked')].map(input => Number(input.value));
   send('save', {snapshot, selected:indices('pool'), attendance:indices('attendance'), current:Number(byId('current').value), floor:Number(byId('floor').value)});
@@ -1314,6 +1326,8 @@ alma.onMessage(message => {
   if (typeof message.autoRefresh === 'boolean') { byId('autoRefresh').checked = message.autoRefresh; byId('autoRefresh').disabled = false; }
   if (typeof message.autoWait === 'boolean') { byId('autoWait').checked = message.autoWait; byId('autoWait').disabled = false; }
   if (typeof message.mediaEnabled === 'boolean') { byId('mediaEnabled').checked = message.mediaEnabled; byId('mediaEnabled').disabled = false; }
+  if (typeof message.autoGrowthRedeem === 'boolean') { byId('autoGrowthRedeem').checked = message.autoGrowthRedeem; byId('autoGrowthRedeem').disabled = false; }
+  if (typeof message.autoGrowthTravel === 'boolean') { byId('autoGrowthTravel').checked = message.autoGrowthTravel; byId('autoGrowthTravel').disabled = false; }
   if (!message.rows) return;
   snapshot = message.snapshot;
   byId('floor').value = String(message.floor ?? 0);
@@ -1389,7 +1403,7 @@ load();
     const rawAliases = await storage.local.get('aliases.' + region, {})
     const aliases: Record<string, unknown> = rawAliases && typeof rawAliases === 'object' && !Array.isArray(rawAliases) ? rawAliases : {}
     const displayName = (account: RegionAccount, index: number) => { const original = account.name.trim(); const fallback = original || `账号 ${index + 1}`; const alias = typeof aliases[account.id] === 'string' ? String(aliases[account.id]).trim() : ''; return alias ? (original ? alias + ' · ' + original : alias) : fallback }
-    panel?.postMessage({ region, snapshot, notice, login: { status: loginPanels[region]?.status ?? '', canCopy: !!loginPanels[region]?.url, pending: !!loginPanels[region]?.url || loginPanels[region]?.status === '正在获取登录地址…', saving: loginPanels[region]?.status === '正在保存账号…' }, floor: poolFloor[region], autoCheckin: region === 'cn' && await storage.local.get('attendance.auto.cn', false) === true, autoRefresh: await storage.local.get('refresh.auto.' + region, true) === true, autoWait: region === 'cn' && await storage.local.get('pool.autoWait.cn', false) === true, mediaEnabled: await storage.local.get('media.enabled.' + region, true) !== false,
+    panel?.postMessage({ region, snapshot, notice, login: { status: loginPanels[region]?.status ?? '', canCopy: !!loginPanels[region]?.url, pending: !!loginPanels[region]?.url || loginPanels[region]?.status === '正在获取登录地址…', saving: loginPanels[region]?.status === '正在保存账号…' }, floor: poolFloor[region], autoCheckin: region === 'cn' && await storage.local.get('attendance.auto.cn', false) === true, autoRefresh: await storage.local.get('refresh.auto.' + region, true) === true, autoWait: region === 'cn' && await storage.local.get('pool.autoWait.cn', false) === true, mediaEnabled: await storage.local.get('media.enabled.' + region, true) !== false, autoGrowthRedeem: region === 'cn' && await storage.local.get('growth.auto.redeem.cn', false) === true, autoGrowthTravel: region === 'cn' && await storage.local.get('growth.auto.travel.cn', false) === true,
       balance: record.balanceError ? '余额读取失败' : record.balance === undefined ? '余额暂无' : `${pools[region].length ? '账号池总余额' : '余额'} ${formatCredits(record.balance)}`,
       rows: accounts.map((account, index) => ({ name: displayName(account, index),
         checked: pools[region].includes(account.id),
@@ -1452,6 +1466,32 @@ load();
   }
   const refreshLoginTimer = setInterval(() => { for (const region of REGIONS) void runExpiryRefresh(region).catch(() => undefined) }, 30 * 60_000)
   for (const region of REGIONS) void runExpiryRefresh(region).catch(() => undefined)
+  const runGrowthAuto = async () => {
+    if (growthBusy || disposed) return
+    const redeemOn = await storage.local.get('growth.auto.redeem.cn', false).catch(() => false) === true
+    const travelOn = await storage.local.get('growth.auto.travel.cn', false).catch(() => false) === true
+    if (!redeemOn && !travelOn) return
+    const stack = stacks.cn
+    if (!stack) return
+    const accounts = (await visibleAccounts('cn')).filter(account => pools.cn.includes(account.id))
+    if (!accounts.length) return
+    growthBusy = true
+    let changed = false
+    try {
+      for (const account of accounts) {
+        if (disposed) break
+        if (redeemOn && await storage.local.get('growth.auto.redeem.cn', false).catch(() => false) === true) {
+          try { const redeemed = await stack.growthRedeem(account.id); if (redeemed.length > 0) changed = true } catch { /* leave account for the next round */ }
+        }
+        if (travelOn && await storage.local.get('growth.auto.travel.cn', false).catch(() => false) === true) {
+          try { const outcome = await stack.growthTravelAdvance(account.id); if (outcome.action === 'claimed' || outcome.action === 'departed') changed = true } catch { /* leave account for the next round */ }
+        }
+      }
+    } finally { growthBusy = false }
+    if (changed && !disposed) await refreshBalance('cn').catch(() => undefined)
+  }
+  const growthTimer = setInterval(() => void runGrowthAuto().catch(() => undefined), 30 * 60_000)
+  void runGrowthAuto().catch(() => undefined)
   const panelSubscription = panel?.onMessage(async (message: any) => {
     const region = message?.region
     if (region !== 'cn' && region !== 'global') return
@@ -1710,6 +1750,13 @@ load();
         await sendAccounts(region, message.enabled ? '已允许当前区域的 AI 生图与生视频' : '已关闭当前区域的 AI 生图与生视频')
         return
       }
+      if (region === 'cn' && ['autoGrowthRedeem','autoGrowthTravel'].includes(message.action) && typeof message.enabled === 'boolean') {
+        const key = message.action === 'autoGrowthRedeem' ? 'growth.auto.redeem.cn' : 'growth.auto.travel.cn'
+        await storage.local.set(key, message.enabled)
+        await sendAccounts(region, message.enabled ? (message.action === 'autoGrowthRedeem' ? '已开启自动兑换连签奖励' : '已开启自动推进猫猫旅行') : '已关闭自动成长任务')
+        if (message.enabled) void runGrowthAuto().catch(() => undefined)
+        return
+      }
       if (region === 'cn' && message.action === 'autoWait' && typeof message.enabled === 'boolean') {
         await storage.local.set('pool.autoWait.cn', message.enabled)
         await sendAccounts(region, message.enabled ? '已开启自动等待冷却' : '已关闭自动等待冷却')
@@ -1805,10 +1852,12 @@ load();
       }
       clearInterval(checkinTimer)
       clearInterval(refreshLoginTimer)
+      clearInterval(growthTimer)
       panelSubscription?.dispose()
       panelCommand.dispose()
       panel?.dispose()
       for (const disposable of mediaToolDisposables) disposable.dispose()
+      for (const disposable of searchToolDisposables) disposable.dispose()
       clearInterval(balanceTimer)
       turnSubscription.dispose()
       settingsSubscription?.dispose?.()
