@@ -1555,7 +1555,10 @@ load();
   const autoEnabled = async () => !disposed && !autoPaused && await storage.local.get('attendance.auto.cn', false) === true
   const runCheckins = async (mode: 'status' | 'manual' | 'auto') => {
     const stack = stacks.cn
-    if (checkingIn || !stack || disposed) return
+    if (checkingIn || !stack || disposed) {
+      if (checkingIn && !disposed) panel?.postMessage({ region: 'cn', notice: '签到任务正在进行，请稍后再试。' })
+      return
+    }
     checkingIn = true
     try {
       if (mode === 'auto' && !await autoEnabled()) return
@@ -1913,6 +1916,10 @@ load();
         } finally { growthBusy = false }
         if (!disposed) panel?.postMessage({ region, growth: results })
         if (!['growthStatus','growthBenefits'].includes(message.action) && !disposed) await refreshBalance('cn').catch(() => undefined)
+        return
+      }
+      if (region === 'cn' && (message.action === 'checkinStatus' || message.action === 'checkinClaim')) {
+        await runCheckins(message.action === 'checkinClaim' ? 'manual' : 'status')
         return
       }
       if (message.action === 'aliasAccount') {
