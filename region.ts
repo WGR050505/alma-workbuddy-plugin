@@ -559,7 +559,7 @@ export class RegionStack {
     if (status.todayCheckedIn === true) return '今日已签到'
     if (status.active !== true || status.todayCheckedIn !== false) return '暂无可领取的签到奖励'
     if (!claim) return '今日未签到'
-    if (reserve && !await reserve()) return '最近 24 小时已尝试，自动签到暂不重复领取'
+    if (reserve && !await reserve()) return '本地记录今天已自动尝试过，结果未确认；请点「查看签到状态」或手动重试'
     try {
       await this.client.claimDailyCheckin(credential)
       return '签到成功'
