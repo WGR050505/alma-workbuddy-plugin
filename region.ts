@@ -550,14 +550,16 @@ export class RegionStack {
 
   async checkin(accountId: string, claim = false, reserve?: () => Promise<boolean>): Promise<string> {
     if (this.region !== 'cn') return '该区域不支持签到'
-    const credential = await this.store.credentialFor(accountId)
+    let credential
+    try { credential = await this.store.credentialForUse(accountId) } catch (error) { return '登录不可用：' + growthReason(error) }
     if (!credential || !Number.isFinite(credential.expiresAtMs) || credential.expiresAtMs <= Date.now()) return '登录不可用，请重新登录'
     if (credential.enterpriseId) return '企业账号不支持个人签到'
-    const status = await this.client.fetchCheckinStatus(credential)
-    if (status?.todayCheckedIn === true) return '今日已签到'
-    if (status?.active !== true || status.todayCheckedIn !== false) return '暂无可领取的签到奖励'
+    const status = await this.client.fetchCheckinStatus(credential).catch(() => undefined)
+    if (!status) return '签到状态读取失败，请稍后重试'
+    if (status.todayCheckedIn === true) return '今日已签到'
+    if (status.active !== true || status.todayCheckedIn !== false) return '暂无可领取的签到奖励'
     if (!claim) return '今日未签到'
-    if (reserve && !await reserve()) return '最近 24 小时已尝试或授权已关闭'
+    if (reserve && !await reserve()) return '最近 24 小时已尝试，自动签到暂不重复领取'
     try {
       await this.client.claimDailyCheckin(credential)
       return '签到成功'

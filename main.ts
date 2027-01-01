@@ -1141,7 +1141,7 @@ body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-
 .featureTabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:4px;background:var(--alma-muted);border-radius:999px;margin-bottom:20px}.featureTabs button{padding:6px 2px;min-width:0}.featureTabs button[aria-pressed=true]{background:var(--alma-background);font-weight:600}
 .modelName{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.modelFavorite{padding:0 2px;font-size:1rem;color:var(--alma-muted-foreground);background:transparent}.modelFavorite[aria-pressed=true]{color:#e6a700}.modelBadge{font-size:.68rem;line-height:1.4;padding:1px 5px;border-radius:999px;white-space:nowrap;font-weight:600}.modelBadge.promo{background:color-mix(in srgb,var(--alma-primary) 16%,transparent);color:var(--alma-primary)}.modelBadge.pro{background:color-mix(in srgb,var(--alma-muted-foreground) 18%,transparent);color:var(--alma-foreground)}
 .infoPage{display:grid;gap:0}.infoSection{padding:12px 0;border-bottom:1px solid var(--alma-border)}.infoSection h2{font-size:.9rem;margin:0 0 8px}.infoRow{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:4px 0}.infoRow>span:first-child{color:var(--alma-muted-foreground);flex:none}.infoRow>span:last-child{text-align:right;overflow-wrap:anywhere}.infoModels{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}.infoModels span{font-size:.78rem;background:var(--alma-muted);border-radius:999px;padding:3px 8px}.infoFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}.infoFooter small{color:var(--alma-muted-foreground);line-height:1.4}
-.accountIdentity{min-width:0}.credentialMeta{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:.72rem;color:var(--alma-muted-foreground);flex-wrap:wrap}.credentialMeta.expired,.credentialMeta.warn{color:var(--alma-destructive)}.expiryBar{display:inline-block;width:38px;height:4px;border-radius:999px;background:var(--alma-muted);overflow:hidden;vertical-align:middle}.expiryBar i{display:block;height:100%;background:var(--alma-primary)}.aliasAccount,.removeAccount{padding:1px 6px;font-size:.7rem;color:var(--alma-muted-foreground);border-radius:999px}.removeAccount:hover{color:var(--alma-destructive);background:var(--alma-muted)}.accountHealth{font-size:.72rem;margin-top:1px;color:var(--alma-muted-foreground)}.accountHealth.warn{color:var(--alma-destructive)}.accountHealth.ok{color:var(--alma-primary)}.refreshLogin{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;color:var(--alma-muted-foreground)}#autoWaitLabel[hidden]{display:none}
+.accountIdentity{min-width:0}.credentialSource{font-size:.68rem;border-radius:999px;padding:0 5px;background:var(--alma-muted);color:var(--alma-muted-foreground)}.credentialMeta{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:.72rem;color:var(--alma-muted-foreground);flex-wrap:wrap}.credentialMeta.expired,.credentialMeta.warn{color:var(--alma-destructive)}.expiryBar{display:inline-block;width:38px;height:4px;border-radius:999px;background:var(--alma-muted);overflow:hidden;vertical-align:middle}.expiryBar i{display:block;height:100%;background:var(--alma-primary)}.aliasAccount,.removeAccount{padding:1px 6px;font-size:.7rem;color:var(--alma-muted-foreground);border-radius:999px}.removeAccount:hover{color:var(--alma-destructive);background:var(--alma-muted)}.accountHealth{font-size:.72rem;margin-top:1px;color:var(--alma-muted-foreground)}.accountHealth.warn{color:var(--alma-destructive)}.accountHealth.ok{color:var(--alma-primary)}.refreshLogin{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;color:var(--alma-muted-foreground)}#autoWaitLabel[hidden]{display:none}
 .advancedRow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--alma-border)}.advancedRow label{flex:1}.advancedRow input[type=checkbox]{width:18px;height:18px;accent-color:var(--alma-primary)}.advancedPage input[type=text],.advancedPage input[type=number]{width:110px;background:var(--alma-muted);border:0;border-radius:999px;padding:5px 9px;color:inherit}.advancedPage .advancedRow span{font-size:.9rem}.advancedNote{padding:10px 0;line-height:1.5}
 </style>
 <nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
@@ -1478,6 +1478,7 @@ alma.onMessage(message => {
     const meta = document.createElement('div'); meta.className = 'credentialMeta ' + expiry.level; meta.title = expiry.detail;
     const expiryText = document.createElement('span'); expiryText.textContent = expiry.text;
     if (expiry.width !== null) { const bar = document.createElement('span'); bar.className = 'expiryBar'; const fill = document.createElement('i'); fill.style.width = expiry.width + '%'; bar.append(fill); meta.append(expiryText, bar); } else meta.append(expiryText);
+    if (row.credentialSource) { const source = document.createElement('span'); source.className = 'credentialSource'; source.textContent = row.credentialSource; source.title = row.credentialSource === '插件自有' ? '由插件自身保存并可自动续期' : '只读凭据，不会由插件自动续期'; meta.append(source); }
     if (row.enterprise) { const enterprise = document.createElement('span'); enterprise.textContent = '企业版'; meta.append(enterprise); }
     const aliasButton = document.createElement('button'); aliasButton.className = 'aliasAccount'; aliasButton.textContent = '别名'; aliasButton.setAttribute('aria-label', row.name + '：设置账号别名'); aliasButton.onclick = () => send('aliasAccount', { snapshot, index });
     const remove = document.createElement('button'); remove.className = 'removeAccount'; remove.textContent = '移除'; remove.setAttribute('aria-label', row.name + '：从插件移除账号'); remove.onclick = () => send('removeAccount', { snapshot, index });
@@ -1543,7 +1544,7 @@ load();
       rows: accounts.map((account, index) => ({ name: displayName(account, index),
         checked: pools[region].includes(account.id),
         fixed: account.id === selected, attendance: savedAttendance.includes(account.id),
-        current: account.id === current, expiresAtMs: account.expiresAtMs ?? null, issuedAtMs: account.issuedAtMs ?? null, enterprise: account.enterprise === true, stateText: accountState(region, account.id).text, stateLevel: accountState(region, account.id).level })),
+        current: account.id === current, expiresAtMs: account.expiresAtMs ?? null, issuedAtMs: account.issuedAtMs ?? null, enterprise: account.enterprise === true, credentialSource: account.owner === 'plugin' ? '插件自有' : account.owner === 'desktop' ? '桌面端只读' : account.owner === 'import' ? '导入只读' : '只读凭据', stateText: accountState(region, account.id).text, stateLevel: accountState(region, account.id).level })),
     })
   }
   let checkingIn = false
@@ -1572,7 +1573,7 @@ load();
           const key = 'attendance.attempt.cn.' + account.id
           const last = await storage.local.get(key, 0)
           const now = Date.now()
-          if (typeof last !== 'number' || now - last < 86400000) return false
+          if (mode !== 'manual' && (typeof last !== 'number' || now - last < 86400000)) return false
           await storage.local.set(key, now)
           return !disposed && (mode !== 'auto' || await autoEnabled())
         }).catch(() => '签到状态或本地记录读取失败')
@@ -1592,7 +1593,7 @@ load();
     if (!stack || await storage.local.get('refresh.auto.' + region, true) !== true) return
     let changed = false
     for (const account of await visibleAccounts(region)) {
-      if (account.owner !== 'plugin' || !pools[region].includes(account.id)) continue
+      if (account.owner !== 'plugin') continue
       try {
         if (await stack.refreshIfExpiring(account.id)) { changed = true; logger.info(`[workbuddy:${region}] refreshed an expiring login`) }
       } catch { logger.warn(`[workbuddy:${region}] an expiring login was not refreshed`) }
