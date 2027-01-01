@@ -1134,20 +1134,157 @@ export async function activate(context: any) {
   }
 
   const panel = ui.createPanel?.({ id: 'accounts', title: 'WorkBuddy 账号', html: `
-<style>
-body{font:14px/1.5 system-ui;color:var(--alma-foreground);background:var(--alma-background);margin:18px}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}button,select,input[type=search]{font:inherit;color:inherit;background:transparent;border:0;border-radius:999px;padding:7px 12px}button{cursor:pointer}button:hover,select,input[type=search],[aria-pressed=true]{background:var(--alma-muted)}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--alma-primary);outline-offset:2px}#save{background:var(--alma-primary);color:var(--alma-primary-foreground)}#balance{font-size:1.3rem;font-weight:600;letter-spacing:-.025em}p,small{color:var(--alma-muted-foreground)}.account,details{border-bottom:1px solid var(--alma-border);padding:11px 0;min-width:0}.account h3{font-size:inherit;margin:0 0 5px;overflow-wrap:anywhere}.account label{display:inline-flex;align-items:center;gap:5px;margin-right:14px;font-size:.85rem}.account input{accent-color:var(--alma-primary)}summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:baseline;overflow-wrap:anywhere}summary span:last-child{flex:none;font-size:.75rem;border-radius:999px;padding:2px 8px;background:var(--alma-muted)}details p{margin:6px 0 0}input[type=search]{width:100%;box-sizing:border-box;margin-bottom:8px}select{max-width:100%}
-.modelRow{display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(62px,auto) 46px;align-items:center;gap:5px;padding:9px 0;border-bottom:1px solid var(--alma-border)}.modelRow>span{overflow-wrap:anywhere}.modelRow select{width:100%;max-width:106px;padding:4px;font-size:.8rem}.modelHeader{color:var(--alma-muted-foreground);font-size:.75rem}.modelToggle{appearance:none;width:32px;height:18px;border-radius:999px;background:var(--alma-muted);border:1px solid var(--alma-muted-foreground);position:relative;cursor:pointer;margin:auto}.modelToggle:before{content:'';position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--alma-muted-foreground)}.modelToggle:checked{background:var(--alma-primary);border-color:var(--alma-primary)}.modelToggle:checked:before{left:16px;background:var(--alma-primary-foreground)}.modelToggle:disabled{opacity:.5}
-#accountControls{display:grid;gap:18px}#accountControls[hidden]{display:none} .accountSettings,.accountActions,.checkinActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.accountSettings{justify-content:space-between}.accountSettings input{width:5ch;color:inherit;background:var(--alma-muted);border:0;border-radius:999px;padding:5px 9px}.account{display:grid;grid-template-columns:minmax(64px,1fr) 54px 54px 42px;align-items:center;gap:4px;padding:9px 0}.accountOrder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1;grid-column:4}.accountOrder[hidden]{display:none}.orderRank{font-size:.7rem;color:var(--alma-muted-foreground);font-variant-numeric:tabular-nums}.orderArrows{display:flex;gap:2px}.accountOrder button{padding:1px 3px;min-width:0;font-size:.65rem;line-height:1.2}.account h3{margin:0}.account label{justify-content:center;margin:0}.accountHeading{color:var(--alma-muted-foreground);font-size:.8rem}.accountHeading span:not(:first-child){text-align:center}.accountHeading span:last-child{grid-column:4}#checkinControls h2{font-size:1rem;margin:0 0 7px}#checkinResults{margin:6px 0 0;padding-left:18px;color:var(--alma-muted-foreground)}#loginStatus:empty,#checkinResults:empty,#growthResults:empty{display:none}#growthResults{margin:6px 0 0;padding-left:18px;color:var(--alma-muted-foreground)}#growthControls h2{font-size:1rem;margin:0 0 7px}#loginStatus{margin:0}.saveActions{display:flex;gap:6px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--alma-border)}
-.featureTabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:4px;background:var(--alma-muted);border-radius:999px;margin-bottom:20px}.featureTabs button{padding:6px 2px;min-width:0}.featureTabs button[aria-pressed=true]{background:var(--alma-background);font-weight:600}
-.modelName{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.modelFavorite{padding:0 2px;font-size:1rem;color:var(--alma-muted-foreground);background:transparent}.modelFavorite[aria-pressed=true]{color:#e6a700}.modelBadge{font-size:.68rem;line-height:1.4;padding:1px 5px;border-radius:999px;white-space:nowrap;font-weight:600}.modelBadge.promo{background:color-mix(in srgb,var(--alma-primary) 16%,transparent);color:var(--alma-primary)}.modelBadge.pro{background:color-mix(in srgb,var(--alma-muted-foreground) 18%,transparent);color:var(--alma-foreground)}
-.infoPage{display:grid;gap:0}.infoSection{padding:12px 0;border-bottom:1px solid var(--alma-border)}.infoSection h2{font-size:.9rem;margin:0 0 8px}.infoRow{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:4px 0}.infoRow>span:first-child{color:var(--alma-muted-foreground);flex:none}.infoRow>span:last-child{text-align:right;overflow-wrap:anywhere}.infoModels{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}.infoModels span{font-size:.78rem;background:var(--alma-muted);border-radius:999px;padding:3px 8px}.infoFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}.infoFooter small{color:var(--alma-muted-foreground);line-height:1.4}
-.accountIdentity{min-width:0}.credentialSource{font-size:.68rem;border-radius:999px;padding:0 5px;background:var(--alma-muted);color:var(--alma-muted-foreground)}.credentialMeta{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:.72rem;color:var(--alma-muted-foreground);flex-wrap:wrap}.credentialMeta.expired,.credentialMeta.warn{color:var(--alma-destructive)}.expiryBar{display:inline-block;width:38px;height:4px;border-radius:999px;background:var(--alma-muted);overflow:hidden;vertical-align:middle}.expiryBar i{display:block;height:100%;background:var(--alma-primary)}.aliasAccount,.removeAccount{padding:1px 6px;font-size:.7rem;color:var(--alma-muted-foreground);border-radius:999px}.removeAccount:hover{color:var(--alma-destructive);background:var(--alma-muted)}.accountHealth{font-size:.72rem;margin-top:1px;color:var(--alma-muted-foreground)}.accountHealth.warn{color:var(--alma-destructive)}.accountHealth.ok{color:var(--alma-primary)}.refreshLogin{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;color:var(--alma-muted-foreground)}#autoWaitLabel[hidden]{display:none}
-.advancedRow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--alma-border)}.advancedRow label{flex:1}.advancedRow input[type=checkbox]{width:18px;height:18px;accent-color:var(--alma-primary)}.advancedPage input[type=text],.advancedPage input[type=number]{width:110px;background:var(--alma-muted);border:0;border-radius:999px;padding:5px 9px;color:inherit}.advancedPage .advancedRow span{font-size:.9rem}.advancedNote{padding:10px 0;line-height:1.5}
+<style>:root{color-scheme:dark;--wb-bg:#080d1b;--wb-surface:#0e172b;--wb-surface2:#121d35;--wb-surface3:#0a1222;--wb-border:rgba(135,160,210,.18);--wb-border-strong:rgba(135,160,210,.34);--wb-text:#eef4ff;--wb-muted:#8f9dbb;--wb-accent:#7ea4ff;--wb-accent-strong:#a8c1ff;--wb-accent-soft:rgba(126,164,255,.13);--wb-green:#66d6a4;--wb-red:#ff7f8d;--wb-amber:#f0c36a;--wb-radius:14px;--wb-control:10px}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{font:14px/1.5 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--wb-text);background:radial-gradient(1100px 480px at 88% -12%,rgba(126,164,255,.09),transparent 62%),var(--wb-bg);margin:0;padding:20px 18px 40px;min-width:0}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--wb-border);background:var(--wb-surface2);border-radius:var(--wb-control);padding:8px 12px;line-height:1.2;font-weight:500;transition:background .16s,border-color .16s,color .16s,transform .1s}
+button:hover{background:#172544;border-color:var(--wb-border-strong)}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.4;cursor:not-allowed;transform:none}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--wb-accent);outline-offset:2px}
+select,input[type=number],input[type=text],input[type=search]{background:var(--wb-surface3);border:1px solid var(--wb-border);border-radius:var(--wb-control);padding:8px 10px;color:var(--wb-text);min-width:0}
+select:hover,input[type=number]:hover,input[type=text]:hover,input[type=search]:hover{border-color:var(--wb-border-strong)}
+input::placeholder{color:#6f7d9a}
+p,small{color:var(--wb-muted)}
+.wbHeader{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.wbBrand{display:flex;align-items:center;gap:10px}
+.wbMark{width:30px;height:30px;border-radius:10px;background:linear-gradient(145deg,#8aaeff,#5d7fe3);box-shadow:0 8px 22px rgba(86,124,230,.24);display:grid;place-items:center;color:#08101f;font-weight:800;font-size:13px}
+.wbBrand strong{display:block;font-size:15px;line-height:1.2;letter-spacing:.01em}
+.wbBrand small{display:block;font-size:.72rem;line-height:1.35;color:var(--wb-muted)}
+.regionTabs{display:flex;gap:4px;padding:4px;background:var(--wb-surface3);border:1px solid var(--wb-border);border-radius:999px}
+.regionTabs button{border:0;background:transparent;border-radius:999px;padding:6px 14px;font-size:.78rem;color:var(--wb-muted)}
+.regionTabs button:hover{background:rgba(126,164,255,.08);border-color:transparent}
+.regionTabs button[aria-pressed=true]{background:var(--wb-accent-soft);color:var(--wb-accent-strong);box-shadow:inset 0 0 0 1px rgba(126,164,255,.35)}
+#balance{font-size:21px;font-weight:650;letter-spacing:-.02em;margin:0 0 16px;padding:15px 18px;border:1px solid var(--wb-border);border-radius:var(--wb-radius);background:linear-gradient(135deg,rgba(126,164,255,.13),rgba(14,23,43,.92) 58%);color:var(--wb-text);min-height:54px}
+#balance:empty{display:none}
+.featureTabs{display:flex;gap:4px;padding:4px;background:var(--wb-surface3);border:1px solid var(--wb-border);border-radius:999px;margin-bottom:16px;overflow-x:auto;scrollbar-width:none}
+.featureTabs::-webkit-scrollbar{display:none}
+.featureTabs button{flex:1;min-width:58px;border:1px solid transparent;background:transparent;border-radius:999px;padding:7px 8px;font-size:.8rem;color:var(--wb-muted)}
+.featureTabs button:hover{background:rgba(126,164,255,.08)}
+.featureTabs button[aria-pressed=true]{background:var(--wb-accent-soft);color:var(--wb-accent-strong);border-color:rgba(126,164,255,.35);font-weight:600}
+#notice:empty{display:none}
+#notice{margin:0 0 14px;padding:10px 12px;border:1px solid rgba(126,164,255,.25);background:var(--wb-accent-soft);border-radius:12px;color:#cfe0ff;font-size:.8rem}
+.wbCard,.infoSection,.modelPanel{background:var(--wb-surface);border:1px solid var(--wb-border);border-radius:var(--wb-radius);padding:16px;min-width:0}
+.wbCard{display:grid;gap:13px}
+.cardHeader{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.cardHeader h2,.infoSection h2,#checkinControls h2,#growthControls h2{font-size:.9rem;line-height:1.3;margin:0;font-weight:650;letter-spacing:.01em;color:#dfe8fb}
+.cardHeader small,.hint{font-size:.73rem;color:var(--wb-muted);line-height:1.4}
+#accountControls{display:grid;gap:14px;min-width:0}
+#accountControls[hidden]{display:none}
+.accountActions,.accountSettings,.checkinActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.accountActions button{font-size:.78rem;padding:7px 11px}
+.accountSettings{justify-content:space-between;padding:13px 0;border-top:1px solid var(--wb-border);border-bottom:1px solid var(--wb-border)}
+.accountSettings label{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--wb-muted);flex:1;min-width:145px}
+.accountSettings select{flex:1;width:100%;max-width:none}
+.accountSettings input[type=number]{width:78px;text-align:right}
+.settingList{display:grid;gap:7px}
+.refreshLogin{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--wb-border);border-radius:10px;background:rgba(8,13,27,.35);font-size:.77rem;color:#c5d0e7;line-height:1.35}
+#autoWaitLabel[hidden]{display:none}
+.refreshLogin input,.account label input,.checkinActions input{width:16px;height:16px;accent-color:var(--wb-accent);flex:none;margin:0}
+#accounts{min-width:0}
+.account{display:grid;grid-template-columns:minmax(0,1fr) 52px 52px 44px;align-items:center;gap:6px;padding:12px 0;border-bottom:1px solid var(--wb-border);min-width:0}
+.account:last-child{border-bottom:0}
+.accountHeading{padding:0 0 8px;color:var(--wb-muted);font-size:.7rem}
+.accountHeading span:not(:first-child){text-align:center}
+.accountHeading span:last-child{grid-column:4}
+.accountIdentity{min-width:0}
+.account h3{font-size:.87rem;font-weight:600;margin:0;overflow-wrap:anywhere;line-height:1.35}
+.account label{display:inline-flex;align-items:center;justify-content:center;margin:0}
+.credentialMeta{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:.7rem;color:var(--wb-muted);flex-wrap:wrap}
+.credentialMeta.expired,.credentialMeta.warn{color:var(--wb-red)}
+.credentialSource{font-size:.65rem;border-radius:999px;padding:1px 6px;background:rgba(126,164,255,.1);color:#9db8f0;border:1px solid rgba(126,164,255,.16)}
+.expiryBar{display:inline-block;width:42px;height:4px;border-radius:999px;background:rgba(143,157,187,.22);overflow:hidden}
+.expiryBar i{display:block;height:100%;background:var(--wb-accent);border-radius:inherit}
+.accountHealth{font-size:.7rem;margin-top:3px;color:var(--wb-muted)}
+.accountHealth.warn{color:var(--wb-red)}
+.accountHealth.ok{color:var(--wb-green)}
+.aliasAccount,.removeAccount{padding:1px 7px;font-size:.67rem;border-radius:999px;border:1px solid var(--wb-border);background:transparent;color:var(--wb-muted)}
+.aliasAccount:hover{border-color:var(--wb-border-strong);background:var(--wb-surface2);color:var(--wb-text)}
+.removeAccount:hover{color:var(--wb-red);border-color:rgba(255,127,141,.35);background:rgba(255,127,141,.08)}
+.accountOrder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1;grid-column:4}
+.accountOrder[hidden]{display:none}
+.orderRank{font-size:.67rem;color:var(--wb-muted);font-variant-numeric:tabular-nums}
+.orderArrows{display:flex;gap:4px}
+.accountOrder button{padding:2px 5px;min-width:0;font-size:.62rem;line-height:1.1;border-radius:7px}
+#checkinControls,#growthControls{display:grid;gap:12px}
+#checkinControls[hidden],#growthControls[hidden]{display:none}
+.checkinActions label{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--wb-border);border-radius:999px;background:rgba(8,13,27,.3);font-size:.74rem;color:var(--wb-muted);line-height:1.3}
+.checkinActions button{font-size:.76rem;padding:7px 10px}
+#checkinResults,#growthResults{list-style:none;padding:0;margin:4px 0 0;display:grid;gap:6px}
+#checkinResults li,#growthResults li{padding:8px 10px;border:1px solid var(--wb-border);border-radius:9px;background:rgba(8,13,27,.45);font-size:.77rem;color:#c7d2e8;overflow-wrap:anywhere}
+#loginStatus{margin:0;color:var(--wb-muted);font-size:.78rem}
+#loginStatus:empty,#checkinResults:empty,#growthResults:empty{display:none}
+.saveActions{display:flex;gap:8px;flex-wrap:wrap;padding-top:2px}
+#save{background:var(--wb-accent);border-color:transparent;color:#08101f;font-weight:700}
+#save:hover{background:var(--wb-accent-strong)}
+#discard:hover{border-color:var(--wb-border-strong)}
+.modelPanel{display:grid;gap:0;padding:14px 16px}
+#info>p{color:var(--wb-muted);padding:4px 2px}
+input[type=search]{width:100%;margin-bottom:10px}
+.modelRow{display:grid;grid-template-columns:minmax(0,1fr) 46px minmax(72px,auto) 48px;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid var(--wb-border)}
+.modelRow:last-child{border-bottom:0}
+.modelRow>span{overflow-wrap:anywhere}
+.modelHeader{color:var(--wb-muted);font-size:.69rem;padding-top:0}
+.modelRow select{width:100%;max-width:112px;padding:5px 6px;font-size:.75rem}
+.modelName{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:.84rem}
+.modelFavorite{width:26px;height:26px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:#63708c;font-size:1rem;display:grid;place-items:center}
+.modelFavorite:hover{border-color:var(--wb-border);background:var(--wb-surface2)}
+.modelFavorite[aria-pressed=true]{color:var(--wb-amber)}
+.modelBadge{font-size:.64rem;line-height:1.4;padding:1px 6px;border-radius:999px;white-space:nowrap;font-weight:600}
+.modelBadge.promo{background:rgba(126,164,255,.14);color:#a9c3ff}
+.modelBadge.pro{background:rgba(102,214,164,.12);color:#7de0b5}
+.modelToggle{appearance:none;width:34px;height:20px;border-radius:999px;background:#1a2742;border:1px solid rgba(143,157,187,.4);position:relative;cursor:pointer;margin:auto;padding:0}
+.modelToggle:before{content:'';position:absolute;left:3px;top:3px;width:12px;height:12px;border-radius:50%;background:#94a2bc;transition:left .16s,background .16s}
+.modelToggle:checked{background:var(--wb-accent);border-color:var(--wb-accent)}
+.modelToggle:checked:before{left:17px;background:#08101f}
+.modelToggle:disabled{opacity:.45}
+.infoPage{display:grid;gap:12px;min-width:0}
+.infoSection{padding:16px;display:grid;gap:2px}
+.infoSection h2{margin-bottom:8px}
+.infoRow{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:6px 0}
+.infoRow>span:first-child{color:var(--wb-muted);flex:none;font-size:.77rem}
+.infoRow>span:last-child{text-align:right;overflow-wrap:anywhere;font-size:.81rem;color:#dbe5f7}
+.infoModels{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.infoModels span{font-size:.71rem;background:rgba(126,164,255,.1);border:1px solid rgba(126,164,255,.18);border-radius:999px;padding:3px 8px;color:#b8cdf7}
+.infoFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 0 0}
+.infoFooter small{color:var(--wb-muted);line-height:1.45;font-size:.71rem}
+.advancedRow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--wb-border)}
+.advancedRow:last-of-type{border-bottom:0}
+.advancedRow label{flex:1}
+.advancedRow input[type=checkbox]{width:18px;height:18px;accent-color:var(--wb-accent)}
+.advancedPage input[type=text],.advancedPage input[type=number]{width:132px;background:var(--wb-surface3);border:1px solid var(--wb-border);border-radius:9px;padding:7px 9px;color:var(--wb-text)}
+.advancedPage .advancedRow span{font-size:.79rem;color:#c8d4ea;flex:1;line-height:1.35}
+.advancedNote{display:block;padding:2px 2px 0;line-height:1.5;color:var(--wb-muted);font-size:.73rem}
+details{border-bottom:1px solid var(--wb-border);padding:11px 0}summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:baseline}summary span:last-child{flex:none;font-size:.72rem;border-radius:999px;padding:2px 8px;background:var(--wb-surface2)}
 </style>
-<nav aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav>
-<p id="balance"></p><nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button><button id="advancedPage">高级</button></nav>
+<header class="wbHeader"><div class="wbBrand"><span class="wbMark">W</span><div><strong>WorkBuddy</strong><small>账号与模型控制台</small></div></div><nav class="regionTabs" aria-label="区域"><button id="cn">国内版</button><button id="global">国际版</button></nav></header>
+<p id="balance"></p>
+<nav class="featureTabs" aria-label="功能"><button id="accountPage">账号</button><button id="modelPage">模型</button><button id="capabilityPage">能力</button><button id="diagnosticPage">诊断</button><button id="advancedPage">高级</button></nav>
 <p id="notice" role="status"></p>
-<section id="info" hidden></section><section id="accountControls"><div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div><p id="loginStatus" role="status"></p><div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><label class="refreshLogin" id="autoWaitLabel"><input type="checkbox" id="autoWait" disabled> 自动等待冷却结束再重试（国内版）</label><label class="refreshLogin" id="mediaEnabledLabel"><input type="checkbox" id="mediaEnabled" disabled> 允许 AI 生图与生视频（当前区域）</label><div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div><div id="checkinControls"><h2>每日签到</h2><div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div><ul id="checkinResults" aria-live="polite"></ul></div><div id="growthControls"><h2>成长中心</h2><div class="checkinActions"><button id="growthStatus">查看成长状态</button><button id="growthRedeem">兑换连签奖励</button><button id="growthTravel">推进猫猫旅行</button><button id="growthBenefits">查看福利活动</button><button id="growthClaimBenefits">领取可用福利</button><label id="autoGrowthRedeemLabel"><input type="checkbox" id="autoGrowthRedeem" disabled> 自动兑换连签奖励</label><label id="autoGrowthTravelLabel"><input type="checkbox" id="autoGrowthTravel" disabled> 自动推进猫猫旅行</label><button id="growthActivity">点亮今日活跃</button><label><input type="checkbox" id="autoGrowthActivity" disabled> 自动点亮今日活跃</label></div><ul id="growthResults" aria-live="polite"></ul></div>
+<section id="info" hidden></section><section id="accountControls">
+<div class="wbCard">
+  <div class="cardHeader"><div><h2>账号操作</h2><small>登录、刷新与账号池测试</small></div></div>
+  <div class="accountActions"><button id="signin">添加账号</button><button id="loginLink" hidden>在浏览器打开</button><button id="copyLogin" hidden>复制链接</button><button id="cancelLogin" hidden>取消添加</button><button id="refresh">刷新</button><button id="rescan">重新检测</button><button id="testPool">测试入池账号</button></div>
+  <p id="loginStatus" role="status"></p>
+  <div class="accountSettings"><label>当前账号 <select id="current"></select></label><label>入池下限 <input id="floor" type="number" min="0" step="any" value="0"></label></div>
+  <div class="settingList"><label class="refreshLogin"><input type="checkbox" id="autoRefresh" disabled> 自动续期即将过期的插件登录</label><label class="refreshLogin" id="autoWaitLabel"><input type="checkbox" id="autoWait" disabled> 自动等待冷却结束再重试（国内版）</label><label class="refreshLogin" id="mediaEnabledLabel"><input type="checkbox" id="mediaEnabled" disabled> 允许 AI 生图与生视频（当前区域）</label></div>
+</div>
+<div class="wbCard">
+  <div class="cardHeader"><div><h2>账号列表</h2><small>勾选后保存，按顺序选择账号</small></div></div>
+  <div><div class="account accountHeading"><span>账号</span><span>入池</span><span id="attendanceHeading">签到</span><span>顺序</span></div><div id="accounts"></div></div>
+</div>
+<div id="checkinControls" class="wbCard">
+  <div class="cardHeader"><div><h2>每日签到</h2><small>国内版专属，可查看状态或手动领取</small></div></div>
+  <div class="checkinActions"><label><input type="checkbox" id="autoCheckin" disabled> 自动签到（仅 Alma 运行时）</label><button id="checkinStatus">查看签到状态</button><button id="checkinClaim">签到已保存名单</button></div>
+  <ul id="checkinResults" aria-live="polite"></ul>
+</div>
+<div id="growthControls" class="wbCard">
+  <div class="cardHeader"><div><h2>成长中心</h2><small>连签、福利与猫猫旅行</small></div></div>
+  <div class="checkinActions"><button id="growthStatus">查看成长状态</button><button id="growthRedeem">兑换连签奖励</button><button id="growthTravel">推进猫猫旅行</button><button id="growthBenefits">查看福利活动</button><button id="growthClaimBenefits">领取可用福利</button><label id="autoGrowthRedeemLabel"><input type="checkbox" id="autoGrowthRedeem" disabled> 自动兑换连签奖励</label><label id="autoGrowthTravelLabel"><input type="checkbox" id="autoGrowthTravel" disabled> 自动推进猫猫旅行</label><button id="growthActivity">点亮今日活跃</button><label><input type="checkbox" id="autoGrowthActivity" disabled> 自动点亮今日活跃</label></div>
+  <ul id="growthResults" aria-live="polite"></ul>
+</div>
 <div class="saveActions"><button id="save" disabled>保存选择</button><button id="discard">放弃修改</button></div></section>
 <script>
 let region = 'cn', snapshot, activePage = 'accounts', pageRequest = 0;
@@ -1447,7 +1584,7 @@ alma.onMessage(message => {
     }
     const heading = document.createElement('div'); heading.className = 'modelRow modelHeader';
     for (const text of ['模型名称','倍率','思考深度','Alma 启用']) { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }
-    search.oninput = render; byId('info').replaceChildren(search,heading,list); render();
+    search.oninput = render; const panel = document.createElement('div'); panel.className = 'modelPanel'; panel.append(search,heading,list); byId('info').replaceChildren(panel); render();
   }
   if (message.request === pageRequest && activePage === 'capabilities' && message.capability) renderCapability(message.capability);
   if (message.request === pageRequest && activePage === 'diagnostics' && message.diagnostic) renderDiagnostics(message.diagnostic);
